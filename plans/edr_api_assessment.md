@@ -520,6 +520,24 @@ deployed on 2026-11-27: the API is public at `https://api.envlib.xyz`. Plan revi
   wait, and a 2 GiB memory limit. The rate-limit rule is 25 per 10 s per IP (Mike: start low, raise it when use
   needs it). The measurements are in `envlib-api/planning/close-checks-public-2026-11-27.md`.
 
+**Plan 8 (`step`)** is built in envlib-api 0.7.0 (plan `planning/edr-api-plan-8.md`), released and deployed on
+2026-11-29. It extends EDR rather than changing it: `datetime` stays exactly EDR's, and `step` (an ISO 8601
+duration) keeps the stored steps in its range that fall on the cadence. It samples and never aggregates. Plan
+review `edr-api-plan-8`, code review `edr-api-code-8` and Mike's decisions settled these points:
+- **Clock-aligned, not start-aligned** (Mike): a step is kept when it falls on the cadence counted from Monday
+  1970-01-05T00:00 at the dataset's `utc_offset`, moved to the data's own phase. Every live dataset has offset
+  `+00:00` and phase 0.
+- **The refusals are all 400:**
+  - the query rules (an instant `datetime`, a cadence that does not divide a day, a multi-day one other than
+    `P1W`) before a slot is taken;
+  - the metadata rules (no regular interval, not a multiple of `frequency_interval`) before any data is
+    selected, so a refused `step` answers the same whatever else the request selects;
+  - a range holding a step off the dataset's own grid answers 400 too, and that one depends on the range.
+- **Costs follow the selection:** the step list is the time selection for the caps, the quota charge and the
+  chunk keys, so only chunks holding a selected step are fetched and charged, and the read goes chunk by chunk.
+  `max_values` counts the values returned.
+- **Later:** `datetime` lists for EDR 1.2 conformance, their own item in `OPEN_WORK.md`.
+
 ### Core
 
 **Decided.** The API serves envlib datasets for real-time use. Historical and bulk work goes through

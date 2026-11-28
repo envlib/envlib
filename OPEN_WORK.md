@@ -2,7 +2,7 @@
 
 Tracks **verification debts** (work done but not yet proven; each has a close-check — remove the item once it passes) and **backlog** (known work not yet started) for the **stack-development track** (the envlib/cfdb/ebooklet packages themselves). The **datasets/ingestion track** (ingest toolkit + per-source repos, dataset selection, the tethys data migration) is tracked separately in `envlib-ingest-base/OPEN_WORK.md` (split 2026-07-19). Items are tagged: `[envlib]` (this repo), `[booklet]`, `[s3func]`, `[ebooklet]`, `[cfdb]`, `[cfdb-ingest]`, `[ifs-download]`, `[infra]`, `[MEGA]` and `[new service]`. The Backlog is grouped by the package an item changes. Completed items move to **`OPEN_WORK_DONE.md`** (newest first), so this file shows only open work.
 
-_Status 2026-11-27 (checked on PyPI):
+_Status 2026-11-29 (checked on PyPI):
 - **The released stack:** booklet 0.12.11, s3func 0.10.0, ebooklet 0.13.2 and cfdb 0.12.1 (ebooklet 0.13.0 and
   cfdb 0.12.0 released 2026-11-24, carrying the MongoDB read path of "EDR plan 1: the MongoDB read path";
   ebooklet 0.13.1 the same day, with the incarnation token from "EDR plan 2: the worker service and MongoDB on
@@ -18,9 +18,9 @@ _Status 2026-11-27 (checked on PyPI):
   envlib, envlib-api, `envlib-ingest-base` and `-ecan-env` are re-locked to cfdb 0.12.1 (2026-11-27,
   uncommitted); envlib's and envlib-api's suites pass on it.
 - **The EDR API is public** at `https://api.envlib.xyz`, behind a Cloudflare Tunnel, with its docs at `/docs/`
-  (envlib-api 0.6.0 on PyPI, deployed 2026-11-27 on the swarm stack `envlib-api`, repo `envlib/envlib-api`).
-  All seven plans and the umbrella item are closed (`OPEN_WORK_DONE.md`). Its open work is the
-  `### EDR API (new service)` group._
+  (envlib-api 0.7.0 on PyPI, deployed 2026-11-29 on the swarm stack `envlib-api`, repo `envlib/envlib-api`).
+  0.7.0 adds `step` (EDR plan 8) and the docs batch. Plans 1–8 and the umbrella item are closed
+  (`OPEN_WORK_DONE.md`). Its open work is the `### EDR API (new service)` group._
 
 ## Verification debts
 
@@ -33,17 +33,6 @@ The live rollout of the released stack is tracked in the ingestion file (below).
   envlib-api's `dev` into `main` on 2026-11-27 (PR #1), so the schedule now exists. **Close-check:** a scheduled
   (or manually dispatched) run passes, and a skipped run's warning names both versions when `main` differs from the
   deployed release.
-- [ ] **[new service] envlib-api's docs batch: built, not yet released** (added 2026-11-27, Mike: wait, and ship it
-  with whatever else his read-through of the docs site finds). Uncommitted in envlib-api:
-  - the test-catalogue notice became the site's announcement bar (`overrides/main.html`), instead of a note on each
-    of nine pages, with a built-site test;
-  - the limits example prints the values of `envlib:limits`, not only their names;
-  - Concepts, Limits and From a web page say a 304 through Cloudflare is occasionally charged (Mike, 2026-11-27:
-    a documented limit, from plan 6's close-check).
-
-  The docs are built into the image, so they reach the live site only with a release (0.6.1: version, CHANGELOG and
-  both image tags) and a redeploy (README, "Updating"). **Close-check:** the live `/docs/` pages show the banner
-  and no per-page note.
 - [ ] **[cfdb + envlib] The docs-example tests (Sybil) and `mkdocs build --strict`: built, not yet run on GitHub**
   (built 2026-11-14 from the Backlog item "Test the docs' code examples automatically (Sybil), and build the sites
   with `--strict`"; plan reviewed in round `docs-tests-plan-1`, Fable 5.2 + Sonnet 5.5). Every Python block of `README.md` and `docs/` now
@@ -146,6 +135,11 @@ The live rollout of the released stack is tracked in the ingestion file (below).
     and MongoDB operations per case are deterministic, so they can be tests: "a cold 49-chunk cube is one batched
     fetch", "a data request is N MongoDB operations". A batching regression is invisible on loopback moto timings.
     Add the injected latency to the cold cases, and a concurrency case with its peak memory.
+  - **Peak memory near the values cap** (found 2026-11-28 by `envlib-api/benchmarks/bench_step.py --live-size`):
+    one station of 15-minute data just under `max_values` (about 1.89 million values, CoverageJSON) peaks at
+    718 MB in-process (`tracemalloc`), in 0.6.0's own code. Plan 6's calibration saw 238 MiB added by 16
+    near-cap requests at once. The next calibration measures RSS for this request with `api_threads` of them in
+    parallel, to check the 2 GB limit.
   - **Close-check:** a calibration recorded with both replicas and the outside column; a p50/p95 summary of a
     week of production traffic; the count tests failing on a planted per-chunk fetch.
 - [ ] **[new service] `/catalogue` reads the whole mirror on every request** (added 2026-11-27; carried from code
@@ -153,6 +147,36 @@ The live rollout of the released stack is tracked in the ingestion file (below).
   41 KB for today's 18 entries, and about 48 ms and 11 MB at 5,000 entries on loopback (plan review
   `edr-api-plan-5`). Cloudflare's 60 s cache absorbs repeats of one URL. **Trigger:** a catalogue of a few thousand
   entries.
+- [ ] **[new service] `datetime` lists, for EDR 1.2 conformance** (added 2026-11-28, split from "`step`: sample an
+  interval at a regular cadence"). EDR 1.2 allows `datetime` as a comma-separated list of instants, and the API
+  answers 400 ("A list of datetimes is not supported"), the gap that Concepts states. `step` covers the regular
+  case. A list would serve irregular instants. **Close-check:** a list returns exactly the listed steps that
+  exist, the caps count them, and Concepts drops the gap.
+- [ ] **[new service] `/collections/{id}/changes?since=T`: which data changed after a time** (added 2026-11-28,
+  Mike). Two uses: keeping a local copy in sync, and spotting revisions to historical data (QC corrections).
+  `datetime=T/..` already gives data whose *time* is after T; this is data *written* after T.
+  - **The information is retained** (checked 2026-11-28): every chunk key's index entry carries the time it was last
+    written, and the API's MongoDB mirror already holds it (`ts` in `entries`, `ebooklet/mongo/refresh.py`). An
+    update rewrites only the blocks it touches: the live ECan telemetry changed 91–161 chunks in a day (137 of
+    10,660 for `8110f89c…`), and the WRF grids about a quarter in the month of their latest append.
+  - **The answer is per chunk, not per value:** a changed block, as its stations and time span. Real chunks: ECan
+    streamflow is 1 station × 2,520 h (hourly) or × 25,200 steps (15-minute, about 262 days); WRF is 24 × 24 cells ×
+    840 h; SST 60 × 60 cells × 120 days. So for station data "which stations" is exact and the time is to within
+    months. The client re-fetches the changed spans with the normal queries and compares them with its copy, which
+    is all a sync needs.
+  - **The shape:** a discovery endpoint answering the changed blocks, not a filter on the data queries (whose answer
+    would be sparse and fit CoverageJSON badly). The query is an index range on `entries`: add a `(d, ts)` index
+    (today only `d` is indexed; at most about 157,000 entries per dataset). A chunk key maps to its stations and time
+    span from cfdb's key layout and the mirrored coordinates, with no data read.
+  - **Limits to document:**
+    - history starts at the dataset's last full re-push: every live chunk's oldest timestamp is October 2026, the
+      storage-format-3 migration, so "since June" answers everything; a full re-push or a new version on a fresh
+      remote resets it the same way;
+    - the timestamps are the writer's clock (fine at minutes, not for ordering writes a second apart);
+    - a deleted chunk leaves the index, so it does not show (rare).
+  - **The upgrade path, if revision tracking needs exact times:** the producer records which stations and times each
+    update rewrote, and the API serves that. It adds a record kept beside the data, so only if chunk spans prove too
+    coarse. Keeping old chunk versions on the server to diff them is not proposed.
 - [ ] **[new service] EDR forecasts (option C)** (added 2026-11-23; designed in §11, "Forecasts: later, but designed for now"). Instances are forecast runs. The instance list covers 30 days, `/instances/latest` redirects to the current run, and a query on the collection returns the best estimate. **Trigger:** the first forecast dataset in envlib.
 - [ ] **[new service] EDR grid `/area` and netCDF output** (added 2026-11-23; §11). Grid `/area` is `/cube` plus a polygon mask. netCDF output waits for the item "[cfdb] ts_ortho → netCDF export crashes on the geometry coord". **Trigger:** "EDR plan 4: grid queries" closed, and the export fix for netCDF. Plan 4 closed 2026-11-25 (envlib-api 0.3.0), so only the netCDF fix remains. **Status 2026-11-27:** the geometry fix bound only station netCDF, but a live export then showed that `None` attributes blocked one grid too, and packed valid ranges misled netCDF4 readers on every kind. All three are fixed in cfdb 0.12.1, on PyPI since 2026-11-27 (the closed item "[cfdb] ts_ortho → netCDF export crashes on the geometry coord"), so every part of this item can start now. It needs envlib-api's cfdb floor raised to 0.12.1.
 - [ ] **[new service] Bound the cube hull's projection on large grids** (added 2026-11-25, code review `edr-api-code-4`; Mike: document it now, build it when needed).

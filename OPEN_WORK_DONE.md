@@ -4,6 +4,91 @@ Completed items from `OPEN_WORK.md` (the stack-development track), moved here on
 
 ## Done (newest first)
 
+- [x] ~~**[new service] `step`: sample an interval at a regular cadence**~~ — **CLOSED 2026-11-29.** Built as EDR plan 8 (`envlib-api/planning/edr-api-plan-8.md`; plan review `edr-api-plan-8` and code review
+  `edr-api-code-8`, each with Fable 5.2 and Sonnet 5.5), released in envlib-api 0.7.0 (PyPI 2026-11-28) and deployed
+  2026-11-29. After the deploy, through Cloudflare: one day of the 15-minute ECan streamflow with `PT1H` gave 24 steps,
+  all on the hour, equal to the values without `step`; `step` equal to the interval equalled the answer without it on
+  an hourly station and the daily SST grid; `P2D` and the altitude grid answered 400, and a range holding no step on
+  the cadence 204; `close_check_docs.py --live` found 0 problems. Follow-ups, each its own item: "`datetime` lists,
+  for EDR 1.2 conformance", and the 718 MB near-cap peak in "Operational benchmarks for the deployed API".
+
+  **[new service] `step`: sample an interval at a regular cadence** (added 2026-11-28, Mike: "that step
+  parameter seems ideal"). For example, only the on-the-hour values of 15-minute data:
+  `…/locations/{station}?datetime=2026-10-01T00:00:00Z/2026-10-31T00:00:00Z&step=PT1H`. This is sampling, not
+  resampling: the answer holds the dataset's own values at the selected steps. Today the only ways are one request
+  per instant (each counted by the edge's rate-limit rule) or the whole interval, thinned by the client.
+  - **Status (2026-11-28):** planned as EDR plan 8 (`envlib-api/planning/edr-api-plan-8.md`, reviewed in round
+    `edr-api-plan-8`), built and tested in envlib-api, uncommitted. Next: a code review (its own ask), then the
+    0.7.0 release, which also carries the docs batch. The plan adds two points to the rulings below, with
+    Mike's agreement: the anchor also follows the data's own phase, and only the chunks holding a selected step
+    are read and charged.
+  - **Why a parameter of our own:** EDR 1.2's answer is a `datetime` list, which we answer 400 (the gap in Concepts),
+    and a month of hourly instants is about 15 KB of URL. ISO 8601's repeating interval (`R/start/PT1H`) is not in
+    EDR's `datetime` grammar. A separate parameter keeps `datetime` exactly EDR and reads as an extension.
+  - **Decided (Mike, 2026-11-28):**
+    - **A cadence that is not a multiple of the dataset's interval** (`PT20M` on 15-minute data) answers 400. The
+      interval comes from the dataset's `frequency_interval` (corrected 2026-11-28: `interval_minutes` is absent on
+      `instant` datasets, the live 15-minute one included).
+    - **The durations:** minutes, hours, days and weeks as ISO 8601 durations (`PT15M`, `PT1H`, `P1D`, `P1W`).
+      Seconds too, for consistency (below). Never years or months, which have no fixed length.
+    - **Clock-aligned, to the stored time grid** (Mike, 2026-11-28, reversing his start-aligned choice of the same
+      day: "step should be hour aligned as that's how it will be stored"). A step is selected when it lies in
+      `datetime`'s range, inclusive at both ends as `datetime` already is, and falls on the cadence counted from a
+      fixed UTC anchor. Mike's example: 15-minute data, `2026-05-10T12:20:00Z/2026-05-10T13:20:00Z` with `PT15M`
+      gives 12:30, 12:45, 13:00 and 13:15; with `PT1H` it gives 13:00. An off-step or open start needs no special
+      case.
+    - **Seconds and combined forms** (`PT30S`, `PT1H30M`) are accepted (Mike, 2026-11-28).
+    - **The cost:** charged by the chunks touched, as every data query is (Mike, 2026-11-28). The values cap and
+      `max_csv_rows` count the selected steps.
+    - **The routes:** all five data routes that take `datetime` (`/locations/{station}`, `/area`, `/radius`,
+      `/position`, `/cube`), and grid `/area` once it is built.
+    - **Why hour-aligned is the only natural answer** (Mike, 2026-11-28): a dataset's own steps already sit on an
+      hour- or day-aligned grid, and an answer is those steps or a subset of them, within the user's range. A
+      cadence that fits the grid (`PT1H`, `PT3H`, `P1D` on 15-minute or hourly data) has exactly one natural subset.
+      A start-anchored alternative was weighed and dropped.
+    - **Days** align to midnight UTC (12:00 or 13:00 in New Zealand), documented, since every API time is UTC.
+    - **Weeks** are ISO weeks, from Monday 00:00 UTC.
+    - **As built (EDR plan 8):** "UTC" in these rulings is the dataset's `utc_offset`, `+00:00` on every live
+      dataset, and the anchor also moves to the data's own phase (zero on every live dataset).
+    - **A cadence with no aligned subset answers 400,** naming the rule: one under a day that does not divide 24
+      hours (`PT7H`, `PT50M`), or a multi-day one other than whole weeks (`P2D`). Counted from a fixed anchor, these
+      land at different times each day, or on days chosen by the epoch.
+    - **A dataset with no regular interval answers 400** (Mike, 2026-11-28), "this dataset has no regular
+      interval": the altitude grid (`envlib_frequency_interval = None`, one step), and the irregular station series of
+      the item "No representation for IRREGULAR station series".
+    - **`step` needs an interval to thin** (Mike, 2026-11-28): with an instant `datetime` it answers 400; with no
+      `datetime` it thins the whole axis, subject to the caps. Open ends work unchanged (`../end`, `start/..` and an
+      empty end), because the cadence counts from the fixed grid, not from the start.
+    - **Checked against the live datasets (2026-11-28):** all 18 sit on the hour or day grid. One is 15-minute (ECan
+      streamflow `f287661716152e96c89b54b4`, labels `instant`), thirteen hourly, three daily (at midnight), and the
+      altitude grid has none.
+  - **For its plan:**
+    - **The interval's source:** the dataset's `envlib_frequency_interval` (`15min`, `1h`, `day`), per the metadata
+      being the single source of truth; on all 18 live datasets it agrees with the time coord's spacing;
+    - **A range that selects no step** (`12:20/12:40` with `PT1H`) answers as any valid query that selects no time
+      does today;
+    - **The docs say that `step` samples and does not aggregate:** `PT3H` on hourly rainfall returns every third
+      hourly total, not 3-hour totals;
+    - **The docs example** needs the 15-minute ECan streamflow dataset in the docs world (`docs_world.json`);
+    - **Where it is documented:** `/api` and the Reference come from the route specs; by hand, a section in Concepts
+      beside `datetime`, an on-the-hour example on the Stations page, and the CHANGELOG. (`parameter_names`, the
+      accepted-parameter list, must include it too.)
+  - **Later and separate:** `datetime` lists, tracked as their own item "`datetime` lists, for EDR 1.2
+    conformance".
+- [x] ~~**[new service] envlib-api's docs batch: built, not yet released**~~ — **CLOSED 2026-11-29.** Released in envlib-api 0.7.0 with `step`, and deployed 2026-11-29. The live `/docs/` pages show the banner
+  (now "four of the live datasets") and no per-page note: checked on the home, Concepts, Stations and Limits pages.
+
+  **[new service] envlib-api's docs batch: built, not yet released** (added 2026-11-27, Mike: wait, and ship it
+  with whatever else his read-through of the docs site finds). Uncommitted in envlib-api:
+  - the test-catalogue notice became the site's announcement bar (`overrides/main.html`), instead of a note on each
+    of nine pages, with a built-site test;
+  - the limits example prints the values of `envlib:limits`, not only their names;
+  - Concepts, Limits and From a web page say a 304 through Cloudflare is occasionally charged (Mike, 2026-11-27:
+    a documented limit, from plan 6's close-check).
+
+  The docs are built into the image, so they reach the live site only with a release (0.6.1: version, CHANGELOG and
+  both image tags) and a redeploy (README, "Updating"). **Close-check:** the live `/docs/` pages show the banner
+  and no per-page note.
 - [x] ~~**[cfdb] ts_ortho → netCDF export crashes on the geometry coord**~~ — **CLOSED 2026-11-27.** cfdb 0.12.1 is on PyPI (2026-11-27; its wheel's `cfdb/` is identical to the reviewed tree) with three export fixes: geometry as WKT strings, `None` attributes left out, and packed valid ranges written packed. The close-check passed: `cfdb/plans/sweep_live_netcdf.py` with cfdb 0.12.1 installed from PyPI exported a slice of all 18 live datasets, and netCDF4 and xarray read every one back equal to cfdb's decoded values (18 of 18). Its follow-up is the Backlog item "[cfdb] CF 1.8 simple geometries in the netCDF export, if WKT draws compliance pushback". The item as it stood:
   **[cfdb] ts_ortho → netCDF export crashes on the geometry coord** (independently reproduced 2026-07-22 on cfdb 0.9.4, the production floor; also seen on in-tree 0.9.5 during the ingest-toolkit station-metadata review): `ds.to_netcdf4(...)` on a minimal ts_ortho dataset (a geometry `point` coord + a `(point, time)` var) raises `AttributeError: 'Point' object has no attribute '_factor'` at `cfdb/main.py:600` — the export path assumes every coord dtype carries the numeric-packing `_factor`, which the Geometry dtype does not. Consequence: ts_ortho (station) datasets cannot be exported to netCDF at all, and CF variable attrs can't be verified through the netCDF archive path. Fix: a geometry-aware branch in the export (encode WKB/WKT, or skip `_factor` for non-numeric coord dtypes). Its own small cfdb round; not on the ingest critical path.
   **Status 2026-11-27: built in cfdb 0.12.1, not yet released.** Re-verified first on cfdb 0.12.0 (the same error, now at `cfdb/main.py:603`); a grid dataset exported fine. The fix (Mike, 2026-11-27: "do the easy solution right now"): a geometry coord or data var is written as a netCDF string variable of WKT, the form cfdb already stores, marked `geometry_encoding = "WKT"`, on its own dimension. The station structure is unchanged. `test_to_netcdf4_geometry_as_wkt` (`cfdb/tests/test_dataset.py`) failed with the original error before the fix, and fails under each of three mutants (no coord branch, no data-var branch, no marker). netCDF4 and xarray read the strings as `str`. cfdb's local suite: 508 passed in 4.1 s.
@@ -270,6 +355,26 @@ Next: Mike pushes `dev` (CI with the MongoDB service, on 3.10–3.12) and releas
 - [x] ~~**[ebooklet] Review + release 0.8.4**~~ — **DONE 2026-07-02**: push-integrity fixes implemented, Gemini-reviewed (2 review findings fixed, 2 deferred to design items — one remains in Backlog (clock-skew), 1 disputed, 1 mitigated), 8 regressions green, committed (`1e6f57d`) and released to PyPI (0.8.4 confirmed live). Conda status unverified (no `meta.yaml` found under `ebooklet/conda/`).
 
 ## History: superseded status headers
+
+_Status 2026-11-27 (checked on PyPI; replaced 2026-11-29):
+- **The released stack:** booklet 0.12.11, s3func 0.10.0, ebooklet 0.13.2 and cfdb 0.12.1 (ebooklet 0.13.0 and
+  cfdb 0.12.0 released 2026-11-24, carrying the MongoDB read path of "EDR plan 1: the MongoDB read path";
+  ebooklet 0.13.1 the same day, with the incarnation token from "EDR plan 2: the worker service and MongoDB on
+  the swarm"; ebooklet 0.13.2 on 2026-11-25, with `MongoStore(http_session=)` from "EDR plan 3: the API core
+  and station data"; cfdb 0.12.1 on 2026-11-27, with the netCDF export fixes of the closed item "[cfdb] ts_ortho
+  → netCDF export crashes on the geometry coord"), envlib 0.1.9 (2026-11-26, with the public catalogue matching
+  of "EDR plan 5: catalogue discovery") and envlib-ingest-base 0.8.0.
+- **Live datasets:** every one is on ebooklet storage format 3.
+- **Locks:** cfdb, envlib, envlib-api, `envlib-ingest-base` and `-ecan-env` are refreshed to ebooklet 0.13.2
+  (envlib-api's and envlib's are committed; the other three are not yet). envlib-api, `envlib-ingest-base` and
+  `-ecan-env` are re-locked to envlib 0.1.9 too, uncommitted. `-esa-sst`, `-wrf-3k` and `flow-forecast-app-envlib` are on 0.13.0, with uncommitted lock
+  changes of their own. The rest is the item "Refresh locks to booklet 0.12.11 and ebooklet 0.11.2".
+  envlib, envlib-api, `envlib-ingest-base` and `-ecan-env` are re-locked to cfdb 0.12.1 (2026-11-27,
+  uncommitted); envlib's and envlib-api's suites pass on it.
+- **The EDR API is public** at `https://api.envlib.xyz`, behind a Cloudflare Tunnel, with its docs at `/docs/`
+  (envlib-api 0.6.0 on PyPI, deployed 2026-11-27 on the swarm stack `envlib-api`, repo `envlib/envlib-api`).
+  All seven plans and the umbrella item are closed (`OPEN_WORK_DONE.md`). Its open work is the
+  `### EDR API (new service)` group._
 
 _Status 2026-11-26 (checked on PyPI; replaced 2026-11-27):
 - **The released stack:** booklet 0.12.11, s3func 0.10.0, ebooklet 0.13.2 and cfdb 0.12.0 (ebooklet 0.13.0 and
