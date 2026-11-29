@@ -547,6 +547,9 @@ titles, extents, `measurementType`, `envlib:time` and `step`'s interval all come
 - **A dataset that does not fit** means extending envlib's standard (Mike: "work through improving the standard
   by adding more missing cases rather than simply bypassing it when something doesn't immediately fit").
 - **Forecasts** stay on the design above ("Forecasts: later, but designed for now").
+- **Their licences may be closed** (Mike, 2026-11-30): the software takes any licence and only the commons is
+  open-only. The public API then refuses a non-open entry. Tracked as the `OPEN_WORK.md` item "The software for
+  any licence, the commons open-only".
 
 ### Core
 

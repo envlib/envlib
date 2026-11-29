@@ -445,7 +445,9 @@ The live rollout of the released stack is tracked in the ingestion file (below).
       an already-registered dataset can need only the trust's credentials is for the plan.
   - **Decided (Mike, 2026-11-30):**
     1. **"Open" means open including commercial use** (the Open Definition). CC-BY-NC-4.0 and CC-BY-NC-SA-4.0 are
-       therefore not open for the commons. No live dataset uses them: all 18 are CC-BY-4.0.
+       therefore not open for the commons. No live dataset uses them: all 18 are CC-BY-4.0. This supersedes
+       `plans/architecture_plan.md`'s "no stricter sub-policy" for the public RCG (Mike: "the envlib trust should
+       be strict with their open license, but allow the software to not restrict the license").
     2. **The commons catalogue declares its own policy** (open licences only) and envlib enforces it for whoever
        writes there, rather than matching `PUBLIC_RCG_URL`. How an RCG can carry that record is for the plan.
     3. **The licence vocabulary stays as first designed** (`plans/architecture_plan.md`, "license";
@@ -465,6 +467,17 @@ The live rollout of the released stack is tracked in the ingestion file (below).
        for the plan or the trust's procedures.
     5. **After a migration, the owner decides** whether the dataset also stays in their own catalogue. It may be in
        both, with the same `dataset_version_id`.
+    6. **`Copernicus-1.0` is removed from the vocabulary** (Mike, 2026-11-30: "no one should be using the old
+       license now anyway"). ECMWF replaced the "Licence to Use Copernicus Products" with CC BY 4.0 on the CDS, ADS
+       and EWDS from 2 July 2025 (`forum.ecmwf.int`, topic 13464), so Copernicus data uses `CC-BY-4.0`.
+       - **Assessed against the Open Definition 2.1** (2026-11-30), the old licence's version 1.2 was open in
+         substance: any purpose, free, worldwide, perpetual, with attribution and notices. It failed only on
+         irrevocability, because clause 10 let ECMWF revise it at any time.
+       - **Safe to remove:** no live dataset uses it, and stored metadata is not re-validated against the
+         vocabulary.
+       - **To update with it:** its uses in envlib's tests (`test_vocabularies.py`, `test_metadata.py`,
+         `test_catalogue.py`, `conftest.py`), the quickstart example, the vocabulary guide, the architecture plan's
+         examples and the CHANGELOG. The "envlib extensions" concept stays, for future non-SPDX licences.
   - **For the plan:** the credentials a migration needs, and whether the public API skips non-open entries at
     mirroring (recommended: a per-instance setting, so they never appear) or refuses them at request time.
   - **Close-check:** a closed-licence dataset validates and publishes to a catalogue of its own; the same dataset
