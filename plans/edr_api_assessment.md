@@ -538,6 +538,16 @@ review `edr-api-plan-8`, code review `edr-api-code-8` and Mike's decisions settl
   `max_values` counts the values returned.
 - **Later:** `datetime` lists for EDR 1.2 conformance, their own item in `OPEN_WORK.md`.
 
+**Datasets outside the commons** (Mike, 2026-11-29). The API serves only envlib-validated datasets. A
+cfdb-generic mode (any configured `db_url`, collections built from cfdb's attributes alone) was weighed and
+dropped. It would double the code that took the most review, and its answers would know less about their data:
+titles, extents, `measurementType`, `envlib:time` and `step`'s interval all come from envlib's metadata.
+- **A dataset outside the commons** gets envlib metadata and goes in a catalogue of its own at its own `db_url`,
+  served by a second instance (envlib-api README, "A second instance, for another catalogue").
+- **A dataset that does not fit** means extending envlib's standard (Mike: "work through improving the standard
+  by adding more missing cases rather than simply bypassing it when something doesn't immediately fit").
+- **Forecasts** stay on the design above ("Forecasts: later, but designed for now").
+
 ### Core
 
 **Decided.** The API serves envlib datasets for real-time use. Historical and bulk work goes through

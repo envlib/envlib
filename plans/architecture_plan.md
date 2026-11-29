@@ -331,6 +331,11 @@ This means a dataset created in 2026 with `method='total_count'` (valid at that 
 - `CC-BY-3.0`, `CC-BY-SA-3.0`
 - **envlib extensions** — non-SPDX open-access data licenses commonly required by data owners (e.g., `Copernicus-1.0` for ECMWF/Copernicus products). Added as needed to accommodate real-world licensing that does not map cleanly to SPDX. Only open-access licenses are accepted — proprietary or non-open licenses are rejected.
 - (refine during implementation)
+- **Amended 2026-11-30 (Mike), not yet built:** the software and the standard take any licence, and only the
+  commons is open-only, where open means the Open Definition (commercial use allowed). The curated SPDX subset
+  and its envlib extensions stay as above. Each entry gains an `open` flag, and closed licences are admitted as
+  curated entries or as a custom `LicenseRef-<org>-<name>` with a URL for its terms. The open-licence check moves
+  to the commons's boundary. Tracked in `OPEN_WORK.md` as "The software for any licence, the commons open-only".
 
 **processing_level** (envlib-defined):
 

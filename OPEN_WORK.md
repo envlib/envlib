@@ -152,6 +152,29 @@ The live rollout of the released stack is tracked in the ingestion file (below).
   answers 400 ("A list of datetimes is not supported"), the gap that Concepts states. `step` covers the regular
   case. A list would serve irregular instants. **Close-check:** a list returns exactly the listed steps that
   exist, the caps count them, and Concepts drops the gap.
+- [ ] **[envlib + new service] Check the web apps' datasets against envlib's standard** (added 2026-11-29, Mike).
+  - **The need:** several of Mike's web apps (flow forecasts, real-time `ts_ortho`, grids to come) will read
+    datasets that are partly outside the commons. They are served from B2 through Cloudflare either way.
+  - **The ruling:** the API serves only envlib-validated datasets, and a dataset that does not fit means extending
+    the standard, never bypassing it (`plans/edr_api_assessment.md` §11, "Datasets outside the commons").
+  - **The check:** Mike lists the datasets. For each, build its `envlib.Metadata` and run `validate_dataset()`
+    locally, with no publish. Each failure becomes its own item for extending the standard: a vocabulary entry,
+    or a structural gap such as "No representation for IRREGULAR station series".
+  - **What follows:**
+    - the datasets that pass go in a catalogue of their own, served by a second instance (envlib-api README,
+      "A second instance, for another catalogue");
+    - the forecasts wait for "EDR forecasts (option C)";
+    - private ones wait for private-bucket support in envlib-api, an item to add only when a real one needs it.
+  - **Many of them have licences that are not open** (Mike, 2026-11-29), so they need "The software for any
+    licence, the commons open-only" first.
+  - **The second instance must not broadcast its datasets** (Mike: not listed with the commons, obscured rather than
+    private). It needs a config switch that turns off the listing routes (`/collections`, `/catalogue`), so only a
+    known `/collections/{id}` answers, plus no docs links and `X-Robots-Tag: noindex`. Where an app has a backend,
+    Cloudflare Access with a service token adds a real gate; a token in browser code would be public.
+  - **Open question:** whether the `ts_ortho` datasets carry envlib-ingest-base's station variables
+    (`station_id`, `station_ref`, `station_name`), which the station routes need.
+  - **Close-check:** every listed dataset either passes `validate_dataset()` or has a named item for the case it
+    lacks. **Trigger:** Mike's list.
 - [ ] **[new service] `/collections/{id}/changes?since=T`: which data changed after a time** (added 2026-11-28,
   Mike). Two uses: keeping a local copy in sync, and spotting revisions to historical data (QC corrections).
   `datetime=T/..` already gives data whose *time* is after T; this is data *written* after T.
@@ -399,6 +422,54 @@ The live rollout of the released stack is tracked in the ingestion file (below).
 
 ### envlib
 
+- [ ] **[envlib + new service] The software for any licence, the commons open-only** (added 2026-11-29, Mike: "the
+  envlib trust is about serving out open-data. as long as the software can do that, then it should be fine").
+  - **The ruling:** envlib's standard and software describe and serve data under any licence. The commons accepts
+    only open licences, so the open-licence rule moves from the validator to the commons's boundary. No deed
+    change is needed (Mike, 2026-11-29).
+  - **Why it matters:** `license` is a general field, not an identity field, so a dataset published closed keeps
+    its `dataset_version_id` when its licence becomes open. It is then the same dataset, added to the commons
+    catalogue. Mike intends this for some of his own datasets, and an easy migration helps the trust.
+  - **Today** `envlib/vocabularies/license.json` holds open licences only, and `license` is required, so a closed
+    dataset fails `validate_dataset`.
+  - **The parts:**
+    - **the vocabulary** records openness per entry and admits closed licences, as decision 3 below says.
+      Attribution stays required;
+    - **publishing or registering to the commons catalogue** refuses a non-open licence. The check must run on
+      every commons registration, because `Catalogue.register` skips the vocabulary check for a dataset
+      registered before (`validate_cv=first_time`), and a migrating dataset was;
+    - **the public API** refuses to serve an entry that is not open, as a second check;
+    - **the migration path, documented:** change the licence (in the dataset's attrs and its own catalogue's
+      entry), then register it in the commons. `register` opens the member dataset for writing, so today it needs
+      the owner's write credentials as well as the trust's for the commons catalogue. Whether a migration of
+      an already-registered dataset can need only the trust's credentials is for the plan.
+  - **Decided (Mike, 2026-11-30):**
+    1. **"Open" means open including commercial use** (the Open Definition). CC-BY-NC-4.0 and CC-BY-NC-SA-4.0 are
+       therefore not open for the commons. No live dataset uses them: all 18 are CC-BY-4.0.
+    2. **The commons catalogue declares its own policy** (open licences only) and envlib enforces it for whoever
+       writes there, rather than matching `PUBLIC_RCG_URL`. How an RCG can carry that record is for the plan.
+    3. **The licence vocabulary stays as first designed** (`plans/architecture_plan.md`, "license";
+       `license.json`'s header): a curated SPDX subset plus envlib extensions, added as real data owners need them,
+       with no upstream refresh. Only its open-access restriction goes. What is new:
+       - each curated entry gains `open: true/false`, set when the entry is added, judged against the Open
+         Definition (the Open Knowledge Foundation's list of conformant licences is the reference at curation time,
+         not a bundled dataset);
+       - a closed licence is either a curated entry like any other (an envlib extension for "by agreement" or
+         proprietary terms), or a custom `LicenseRef-<org>-<name>` (SPDX's own form for licences outside its list).
+         A custom one is not open and needs a URL for its terms, so an organisation outside the trust need not wait
+         for a curated entry.
+    4. **An owner can take a dataset out of the commons at any time, for any reason** (a licence released by
+       mistake, for example): it is deregistered, with its data optionally deleted (`deregister(delete_data=True)`).
+       A closed licence cannot stay in the commons. `deregister` needs the commons catalogue's write credentials,
+       which only the trust holds, so whether the trust acts on request or owners can delist their own entries is
+       for the plan or the trust's procedures.
+    5. **After a migration, the owner decides** whether the dataset also stays in their own catalogue. It may be in
+       both, with the same `dataset_version_id`.
+  - **For the plan:** the credentials a migration needs, and whether the public API skips non-open entries at
+    mirroring (recommended: a per-instance setting, so they never appear) or refuses them at request time.
+  - **Close-check:** a closed-licence dataset validates and publishes to a catalogue of its own; the same dataset
+    is refused by the commons until its licence is open; after the change it registers in the commons with an
+    unchanged `dataset_version_id`; the public API refuses a planted non-open entry.
 - [ ] **[envlib] ts_ortho bbox spans 350° across the antimeridian** (added 2026-11-24, plan review `edr-api-plan-3`, Fable; checked live). The two ECan QC streamflow collections (`814fd7…`, `6ca564…`) hold two Chatham Islands stations at lon −176.7. `_extract_state` takes the plain min/max of the station longitudes, so their catalogue `bbox` is `[-176.664, -44.95, 173.84, -42.11]`: almost the whole globe, instead of a box crossing the antimeridian (west > east, which the catalogue already allows for grids). The EDR API copies the `bbox` into each collection's extent, and `Catalogue.query(bbox=…)` matches these collections far too widely. **Fix:** for point datasets, choose the smaller of the two longitude spans (the plain one, or the one across ±180) and write west > east when it crosses. **Close-check:** both collections' `bbox` becomes about `[169.8, -44.95, -176.55, -42.11]` after a re-publish, and a `Catalogue.query(bbox=…)` over the Atlantic no longer matches them. **Status (2026-11-26):** the fix is released in envlib 0.1.9 ("EDR plan 5: catalogue discovery": the shortest arc of the stations reprojected to EPSG:4326, whatever the CRS). Recomputed from the live datasets, both boxes become `[169.76028, -44.95052, -176.55923, -42.10505]`, and the other three station boxes are unchanged (`envlib-api/planning/close-checks-catalogue-2026-11-25.md`). The re-publish waits on the ingestion item "Rebuild the ingest images on envlib 0.1.9, so the station bboxes that cross 180° are corrected", because the ECan images install envlib from PyPI.
 - [ ] **[envlib] Bundle the CF standard-name table v95** (added 2026-11-14). The bundled
       `envlib/vocabularies/standard_name.json` is v94; `vocabularies.refresh()` fetched v95 on 2026-11-14. Regenerate
