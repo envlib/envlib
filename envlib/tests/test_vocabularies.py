@@ -105,9 +105,8 @@ def test_frequency_alias_resolution():
 
 def test_license_mixed_case_canonicalization():
     assert 'CC-BY-4.0' in voc.list('license')
-    assert 'Copernicus-1.0' in voc.list('license')
     assert voc.canonical('license', 'cc-by-4.0') == 'CC-BY-4.0'
-    assert voc.canonical('license', ' COPERNICUS-1.0 ') == 'Copernicus-1.0'
+    assert voc.canonical('license', ' CC-BY-NC-SA-4.0 ') == 'CC-BY-NC-SA-4.0'
 
 
 def test_no_case_insensitive_collisions_in_any_cv():

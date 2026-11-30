@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import builtins
 import datetime
+import functools
 import json
 import pathlib
 import re
@@ -153,6 +154,46 @@ def frequency_entry(code: str) -> dict:
             return entry
     msg = f'frequency_interval table entry missing for {canon!r} (corrupt vocabulary file?).'
     raise RuntimeError(msg)
+
+
+###################################################
+# Licences: openness and custom licence references
+
+# SPDX 3.0.1, Annex "SPDX License Expressions": license-ref = "LicenseRef-" idstring, with
+# idstring = 1*(ALPHA / DIGIT / "-" / "."). The prefix is a case-sensitive literal
+# ("licenseref-name is not a valid license identifier"); only the part after it matches
+# case-insensitively. The DocumentRef- form names a licence in another SPDX document and
+# has no meaning here, so it is not accepted.
+LICENSE_REF_PREFIX = 'LicenseRef-'
+_LICENSE_REF_RE = re.compile(r'LicenseRef-[A-Za-z0-9.-]+')
+
+
+def is_license_ref(value) -> bool:
+    """Whether ``value`` is a custom licence reference, ``LicenseRef-<idstring>`` (SPDX's grammar).
+
+    A custom licence is never open, and a dataset that uses one must give ``license_url``.
+    """
+    return isinstance(value, str) and _LICENSE_REF_RE.fullmatch(value) is not None
+
+
+@functools.cache
+def _bundled_open_licences() -> frozenset:
+    # The bundled file only, never the user overlay: a local file must not be able to
+    # relabel a licence as open. A missing or non-boolean flag counts as not open.
+    with open(BUNDLE_DIR / 'license.json', encoding='utf-8') as f:
+        entries = json.load(f)['entries']
+    return frozenset(e['name'] for e in entries if e.get('open') is True)
+
+
+def license_is_open(name) -> bool:
+    """Whether a licence is open under the Open Definition 2.1, as envlib's curated vocabulary judges it.
+
+    Reads the bundled ``license.json`` (never the user overlay). ``False`` for a custom
+    ``LicenseRef-`` licence, a name the vocabulary doesn't hold, a non-string, or an entry
+    without ``"open": true``. Matching is exact: pass the canonical name (stored metadata
+    always holds it).
+    """
+    return isinstance(name, str) and name in _bundled_open_licences()
 
 
 def get_cf_standard_names(variable: str, feature: str) -> builtins.list[str] | None:

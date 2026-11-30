@@ -200,6 +200,14 @@ def test_upsert_refuses_a_dataset_type_change(tmp_path, monkeypatch):
         def get(self, k, default=None):
             return dict.get(self, k, default)
 
+        def get_metadata(self):
+            return None  # no catalogue policy
+
+        def changes(self):  # nothing pending in the cache
+            return type('_Changes', (), {'iter_changes': lambda self: [], 'pending_deletes': frozenset()})()
+
+        _journal = type('_Journal', (), {'meta_pending': False, 'replace_pending': False})()
+
     stored = _FakeRCG({
         'abc123': {'user_meta': {'dataset_type': 'ts_ortho', 'created_at': '2024-01-01T00:00:00Z'}}
     })
@@ -213,7 +221,7 @@ def test_upsert_refuses_a_dataset_type_change(tmp_path, monkeypatch):
 
     cat = make_catalogue()
     cat._rcg_cache_path = lambda conn: str(tmp_path / 'rcg')
-    result = {'dataset_version_id': 'abc123', 'state': {'dataset_type': 'ts_forecast'}}
+    result = {'dataset_version_id': 'abc123', 'state': {'dataset_type': 'ts_forecast'}, 'metadata': None}
 
     with pytest.raises(ValidationError, match='already registered with dataset_type'):
         cat._upsert_entry(object(), object(), result)

@@ -356,6 +356,26 @@ Next: Mike pushes `dev` (CI with the MongoDB service, on 3.10–3.12) and releas
 
 ## History: superseded status headers
 
+_Status 2026-11-29 (checked on PyPI; replaced 2026-11-30):
+- **The released stack:** booklet 0.12.11, s3func 0.10.0, ebooklet 0.13.2 and cfdb 0.12.1 (ebooklet 0.13.0 and
+  cfdb 0.12.0 released 2026-11-24, carrying the MongoDB read path of "EDR plan 1: the MongoDB read path";
+  ebooklet 0.13.1 the same day, with the incarnation token from "EDR plan 2: the worker service and MongoDB on
+  the swarm"; ebooklet 0.13.2 on 2026-11-25, with `MongoStore(http_session=)` from "EDR plan 3: the API core
+  and station data"; cfdb 0.12.1 on 2026-11-27, with the netCDF export fixes of the closed item "[cfdb] ts_ortho
+  → netCDF export crashes on the geometry coord"), envlib 0.1.9 (2026-11-26, with the public catalogue matching
+  of "EDR plan 5: catalogue discovery") and envlib-ingest-base 0.8.0.
+- **Live datasets:** every one is on ebooklet storage format 3.
+- **Locks:** cfdb, envlib, envlib-api, `envlib-ingest-base` and `-ecan-env` are refreshed to ebooklet 0.13.2
+  (envlib-api's and envlib's are committed; the other three are not yet). envlib-api, `envlib-ingest-base` and
+  `-ecan-env` are re-locked to envlib 0.1.9 too, uncommitted. `-esa-sst`, `-wrf-3k` and `flow-forecast-app-envlib` are on 0.13.0, with uncommitted lock
+  changes of their own. The rest is the item "Refresh locks to booklet 0.12.11 and ebooklet 0.11.2".
+  envlib, envlib-api, `envlib-ingest-base` and `-ecan-env` are re-locked to cfdb 0.12.1 (2026-11-27,
+  uncommitted); envlib's and envlib-api's suites pass on it.
+- **The EDR API is public** at `https://api.envlib.xyz`, behind a Cloudflare Tunnel, with its docs at `/docs/`
+  (envlib-api 0.7.0 on PyPI, deployed 2026-11-29 on the swarm stack `envlib-api`, repo `envlib/envlib-api`).
+  0.7.0 adds `step` (EDR plan 8) and the docs batch. Plans 1–8 and the umbrella item are closed
+  (`OPEN_WORK_DONE.md`). Its open work is the `### EDR API (new service)` group._
+
 _Status 2026-11-27 (checked on PyPI; replaced 2026-11-29):
 - **The released stack:** booklet 0.12.11, s3func 0.10.0, ebooklet 0.13.2 and cfdb 0.12.1 (ebooklet 0.13.0 and
   cfdb 0.12.0 released 2026-11-24, carrying the MongoDB read path of "EDR plan 1: the MongoDB read path";

@@ -3,6 +3,42 @@
 Notable changes to envlib. The format loosely follows [Keep a Changelog](https://keepachangelog.com/);
 envlib does not promise SemVer before 1.0 — minor versions may change behavior.
 
+## 0.2.0 (2026-11-30)
+
+- **Any licence validates.** The licence vocabulary is no longer open-only: each entry now records whether it is
+  open under the Open Definition 2.1 (`envlib.vocabularies.license_is_open`), and `CC-BY-NC-4.0` and
+  `CC-BY-NC-SA-4.0` are not. Code that relied on "valid means open" must now check openness itself.
+- **Custom licences:** `license` also takes SPDX's `LicenseRef-<idstring>` form, which is never open and needs
+  the new General field `license_url` (the URL of its terms). `license_url` beside a curated licence is refused,
+  because the vocabulary holds that licence's URL. envlib 0.1.9 drops `license_url` when it re-publishes, so
+  upgrade before using a custom licence.
+- **`Copernicus-1.0` is removed** from the vocabulary. ECMWF moved Copernicus products to `CC-BY-4.0` in July
+  2025. Stored metadata is not re-validated, so an existing dataset under it still opens.
+- **A catalogue's licence policy:** `Catalogue.set_policy(rcg, licenses='open')` declares a catalogue open-only,
+  and `Catalogue.policy(rcg)` reads the declaration. `publish`, `register` and `register_from` then refuse a
+  non-open licence for every writer, whether or not the dataset was registered before; a `publish` refused
+  by the policy pushes nothing. An envlib that doesn't understand a catalogue's policy refuses to write there. The
+  record lives in the catalogue's metadata, so a replaced or recreated catalogue needs `set_policy` again;
+  `set_policy` and `policy` read the catalogue's own record, never a cached copy. The public commons declares it.
+- **`Catalogue.register_from(source_rcg, dataset_version_id, target_rcg)`** registers a dataset from its entry in
+  another catalogue, with only the target's credentials: the way a re-licensed dataset moves into the commons.
+  It copies the entry's connection and `created_at` (refusing one that isn't a past ISO time), and refuses a
+  dataset whose attrs still need writing. It reads only `db_url`, so it trusts the copied connection, and it does
+  not re-verify the hosted objects (that needs the owner's credentials): it relies on the source entry.
+- **`envlib.set_license(ds, license, license_url=None)`** changes a dataset's licence in place and removes a stale
+  `license_url`, which `ds.attrs.update(meta.to_dict())` would leave behind.
+- **`import envlib` is lazy:** `envlib.vocabularies` and the new `envlib.policy` import without cfdb or pyproj,
+  so light services can use them. `from envlib import Catalogue`, `envlib.Catalogue` and `envlib.catalogue` work
+  as before; the submodules load on first use.
+- **A catalogue write refuses while the client's cached catalogue holds unpushed changes from an earlier call**
+  (a failed push, an interrupted metadata edit or replacement), because the push would send them unchecked. The
+  message says how to discard them.
+- **Fixed: a re-run of a `publish`, `register` or `deregister` whose catalogue push failed** now finishes it.
+  Before, a publish or register re-run was treated as a no-op because the cache already held the entry, and a
+  deregister re-run raised "no catalogue entry".
+- **A stored licence that isn't a string is refused,** even when stored values are otherwise trusted
+  (`validate_cv=False`). `license_url` refuses whitespace, control characters and anything over 2,048 characters.
+
 ## 0.1.9 (2026-11-26)
 
 - **Catalogue matching is public:** `envlib.match_entries`, `envlib.latest_per_dataset`,

@@ -85,7 +85,7 @@ def test_golden_dataset_id_vector_b_none_sentinel():
 
 
 def test_golden_ids_via_metadata_class():
-    meta = Metadata(**VEC_A, license='Copernicus-1.0', attribution='C3S')
+    meta = Metadata(**VEC_A, license='CC-BY-4.0', attribution='C3S')
     assert meta.dataset_version_id == VEC_A_DATASET_VERSION_ID
     assert meta.dataset_id == VEC_A_DATASET_ID
 
@@ -250,7 +250,7 @@ def test_spatial_resolution_rejections(bad):
 
 
 def _full_meta(**overrides):
-    kwargs = dict(VEC_A, license='Copernicus-1.0', attribution='C3S')
+    kwargs = dict(VEC_A, license='CC-BY-4.0', attribution='C3S')
     kwargs.update(overrides)
     return Metadata(**kwargs)
 

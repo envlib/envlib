@@ -1,0 +1,544 @@
+[
+  {
+    "name": "the check dropped from _upsert_entry",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            _check_policy(_parse_policy(rcg.get_metadata()), result['metadata'])\n",
+        "new": ""
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_the_authoritative_check_under_the_lock_catches_what_the_session_check_did_not_see"
+    ]
+  },
+  {
+    "name": "the check dropped from the publish session",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            ## publish pushes nothing; _upsert_entry checks again under the catalogue's write lock.\n            _check_policy(self._read_policy(rcg_remote_conn), result['metadata'])\n",
+        "new": "            ## (mutant: no session check)\n"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_the_check_reads_the_sessions_attrs_not_a_stale_local_file",
+      "envlib/tests/test_licence_policy.py::test_the_policy_travels_to_another_client_and_refuses_a_publish_before_any_push"
+    ]
+  },
+  {
+    "name": "the check run only on a first registration",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            result = _validate_dataset(eds, validate_cv=first_time)\n            _check_policy(self._read_policy(rcg_remote_conn), result['metadata'])\n            if _apply_derived_attrs(eds, result):\n",
+        "new": "            result = _validate_dataset(eds, validate_cv=first_time)\n            result['_first'] = first_time\n            if first_time:\n                _check_policy(self._read_policy(rcg_remote_conn), result['metadata'])\n            if _apply_derived_attrs(eds, result):\n"
+      },
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            _check_policy(_parse_policy(rcg.get_metadata()), result['metadata'])\n",
+        "new": "            if result.get('_first', True):\n                _check_policy(_parse_policy(rcg.get_metadata()), result['metadata'])\n"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_every_door_refuses_a_closed_licence"
+    ]
+  },
+  {
+    "name": "an unknown policy read as any",
+    "edits": [
+      {
+        "file": "envlib/policy.py",
+        "old": "    if unknown:\n        msg = f'{POLICY_KEY} has keys this envlib does not know: {unknown}'\n        raise PolicyError(msg)\n",
+        "new": "    if unknown:\n        return dict(DEFAULT)\n"
+      },
+      {
+        "file": "envlib/policy.py",
+        "old": "    if not isinstance(slot, dict):\n        msg = f'the catalogue metadata slot is a {type(slot).__name__}, not a dict'\n        raise PolicyError(msg)\n",
+        "new": "    if not isinstance(slot, dict):\n        return dict(DEFAULT)\n"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_an_unreadable_policy_refuses_writes_while_readers_and_deregister_still_work"
+    ]
+  },
+  {
+    "name": "set_policy without its discard",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "                if result.failures:\n                    rcg.changes().discard()\n",
+        "new": "                if result.failures:\n"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_a_failed_set_policy_push_leaves_nothing_pending_in_the_cache"
+    ]
+  },
+  {
+    "name": "set_policy without its check of existing entries",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "                if closed:\n",
+        "new": "                if closed and False:\n"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_set_policy_refuses_while_a_closed_entry_exists_and_any_removes_the_record"
+    ]
+  },
+  {
+    "name": "set_policy creating a missing catalogue",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            _remote_metadata(rcg_conn)\n        except ebooklet.RemoteMissingError as err:",
+        "new": "            pass\n        except ebooklet.RemoteMissingError as err:"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_set_policy_never_creates_a_catalogue"
+    ]
+  },
+  {
+    "name": "license_is_open reading through the overlay",
+    "edits": [
+      {
+        "file": "envlib/vocabularies/__init__.py",
+        "old": "    with open(BUNDLE_DIR / 'license.json', encoding='utf-8') as f:",
+        "new": "    with open(_vocab_path('license'), encoding='utf-8') as f:"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licences.py::test_license_is_open_ignores_the_user_overlay"
+    ]
+  },
+  {
+    "name": "license_is_open true for an unknown name",
+    "edits": [
+      {
+        "file": "envlib/vocabularies/__init__.py",
+        "old": "    return isinstance(name, str) and name in _bundled_open_licences()",
+        "new": "    return isinstance(name, str) and (name in _bundled_open_licences() or name not in _names('license'))"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licences.py::test_license_is_open_is_false_for_anything_but_a_curated_open_name"
+    ]
+  },
+  {
+    "name": "match for fullmatch",
+    "edits": [
+      {
+        "file": "envlib/vocabularies/__init__.py",
+        "old": "_LICENSE_REF_RE.fullmatch(value) is not None",
+        "new": "_LICENSE_REF_RE.match(value) is not None"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licences.py::test_a_malformed_licence_ref_is_refused"
+    ]
+  },
+  {
+    "name": "the grammar not rechecked under validate_cv=False",
+    "edits": [
+      {
+        "file": "envlib/metadata.py",
+        "old": "                if field == 'license':\n                    _check_license_ref_grammar(value)\n",
+        "new": ""
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licences.py::test_the_grammar_is_rechecked_when_stored_values_are_trusted"
+    ]
+  },
+  {
+    "name": "the license_url rule dropped under validate_cv=False",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "        raise ValidationError(msg)\n    meta._check_license_url()\n\n    if ds.crs is None:",
+        "new": "        raise ValidationError(msg)\n    if validate_cv:\n        meta._check_license_url()\n\n    if ds.crs is None:"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licences.py::test_the_license_url_rules_hold_whatever_validate_cv_is"
+    ]
+  },
+  {
+    "name": "set_license not deleting license_url",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "        ds.attrs.pop('envlib_license_url', None)\n",
+        "new": "        pass\n"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licences.py::test_set_license_moves_a_licence_ref_to_an_open_licence_and_back_keeping_the_id"
+    ]
+  },
+  {
+    "name": "register_from without its bucket/db_key check",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "        absent = [f for f in ('bucket', 'db_key', 'db_url') if not stored_conn.get(f)]",
+        "new": "        absent = [f for f in ('db_url',) if not stored_conn.get(f)]"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_register_from_refuses_an_entry_without_bucket_and_db_key"
+    ]
+  },
+  {
+    "name": "register_from with a fresh created_at",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "        created_at = (entry.get('user_meta') or {}).get('created_at')",
+        "new": "        created_at = None"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_register_from_copies_the_connection_and_created_at_and_keeps_the_id",
+      "envlib/tests/test_licence_policy.py::test_register_from_keeps_the_order_of_versions_migrated_out_of_order"
+    ]
+  },
+  {
+    "name": "register_from not refusing pending attrs",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            pending = [key for _attrs, key, _value in _derived_attr_changes(eds, result)]",
+        "new": "            pending = []"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_register_from_refuses_a_dataset_whose_attrs_still_need_writing"
+    ]
+  },
+  {
+    "name": "an eager import restored",
+    "edits": [
+      {
+        "file": "envlib/__init__.py",
+        "old": "from envlib import policy, vocabularies\n",
+        "new": "from envlib import catalogue, policy, vocabularies  # noqa: F401\n"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licences.py::test_the_policy_and_vocabulary_modules_import_without_cfdb"
+    ]
+  },
+  {
+    "name": "pending changes from an earlier call not refused",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "    if foreign or meta or replace:\n        what = ",
+        "new": "    if False:\n        what = "
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_an_entry_left_pending_by_a_failed_push_never_rides_a_later_push"
+    ]
+  },
+  {
+    "name": "a pending metadata edit not refused",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "    meta = rcg._journal.meta_pending",
+        "new": "    meta = False"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_a_metadata_edit_left_by_an_interrupted_set_policy_refuses_every_write"
+    ]
+  },
+  {
+    "name": "a retry of a failed write treated as a no-op",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "and not conn_changed and not own_pending:",
+        "new": "and not conn_changed:"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_a_retry_of_the_same_failed_write_still_goes_through"
+    ]
+  },
+  {
+    "name": "policy() reading the cache",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            slot = _remote_metadata(_as_connection(rcg_remote_conn))",
+        "new": "            slot = self._read_policy_slot(rcg_remote_conn)"
+      },
+      {
+        "file": "envlib/catalogue.py",
+        "old": "    def policy(self, rcg_remote_conn) -> dict:",
+        "new": "    def _read_policy_slot(self, rcg_remote_conn):\n        rcg_conn = _as_connection(rcg_remote_conn)\n        with ebooklet.open_rcg(rcg_conn, self._rcg_cache_path(rcg_conn), flag='r') as rcg:\n            return rcg.get_metadata()\n\n    def policy(self, rcg_remote_conn) -> dict:"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_set_policy_recovers_a_replaced_catalogue_from_a_warm_cache"
+    ]
+  },
+  {
+    "name": "set_policy comparing with the cache's slot",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            slot = _remote_metadata(rcg_conn)  # again, now that the lock is held",
+        "new": "            slot = rcg.get_metadata()"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_set_policy_recovers_a_replaced_catalogue_from_a_warm_cache"
+    ]
+  },
+  {
+    "name": "set_policy's existence check through the cache",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            _remote_metadata(rcg_conn)\n        except ebooklet.RemoteMissingError as err:",
+        "new": "            ebooklet.open_rcg(rcg_conn, cache_path, flag='r').close()\n        except ebooklet.RemoteMissingError as err:"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_set_policy_refuses_a_deleted_catalogue_whatever_the_cache_holds"
+    ]
+  },
+  {
+    "name": "a future created_at copied",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            if stamp is None or stamp > limit:",
+        "new": "            if stamp is None:"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_register_from_refuses_a_created_at_that_is_not_a_past_time"
+    ]
+  },
+  {
+    "name": "the source's created_at beating the target's",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            user_meta['created_at'] = existing_meta.get('created_at') or created_at or now",
+        "new": "            user_meta['created_at'] = created_at or existing_meta.get('created_at') or now"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_register_from_keeps_the_targets_created_at_when_it_already_holds_the_entry"
+    ]
+  },
+  {
+    "name": "register_from without its id check",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "        if result['dataset_version_id'] != dataset_version_id:",
+        "new": "        if False:"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_register_from_refuses_a_source_entry_whose_dataset_is_another"
+    ]
+  },
+  {
+    "name": "register_from checking only standard_name",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            pending = [key for _attrs, key, _value in _derived_attr_changes(eds, result)]",
+        "new": "            pending = [k for _a, k, _v in _derived_attr_changes(eds, result) if k == 'standard_name']"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_register_from_refuses_a_dataset_that_was_never_registered"
+    ]
+  },
+  {
+    "name": "set_policy not discarding when the push raises",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "                except BaseException:\n                    rcg.changes().discard()\n                    raise",
+        "new": "                except BaseException:\n                    raise"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_set_policy_discards_its_change_when_the_push_raises"
+    ]
+  },
+  {
+    "name": "register's session check dropped",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            result = _validate_dataset(eds, validate_cv=first_time)\n            _check_policy(self._read_policy(rcg_remote_conn), result['metadata'])\n            if _apply_derived_attrs(eds, result):",
+        "new": "            result = _validate_dataset(eds, validate_cv=first_time)\n            if _apply_derived_attrs(eds, result):"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_a_refused_register_pushes_nothing_to_the_member"
+    ]
+  },
+  {
+    "name": "license_url not written into the entry",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "        value = getattr(meta, f)\n        if value is not None:\n            user_meta[f] = value",
+        "new": "        value = getattr(meta, f)\n        if value is not None and f != 'license_url':\n            user_meta[f] = value"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_a_custom_licence_carries_its_url_into_the_catalogue_entry"
+    ]
+  },
+  {
+    "name": "an unknown value or a non-dict record read as any",
+    "edits": [
+      {
+        "file": "envlib/policy.py",
+        "old": "    if not isinstance(record, dict):\n        msg = f'{POLICY_KEY} is a {type(record).__name__}, not a dict'\n        raise PolicyError(msg)\n",
+        "new": "    if not isinstance(record, dict):\n        return dict(DEFAULT)\n"
+      },
+      {
+        "file": "envlib/policy.py",
+        "old": "    licenses = record.get('licenses', 'any')\n    if licenses not in LICENSES:\n        msg = f'{POLICY_KEY}.licenses is {licenses!r}, not one of {LICENSES}'\n        raise PolicyError(msg)\n",
+        "new": "    licenses = record.get('licenses', 'any')\n    if licenses not in LICENSES:\n        return dict(DEFAULT)\n"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_an_unreadable_policy_refuses_writes_while_readers_and_deregister_still_work"
+    ]
+  },
+  {
+    "name": "the submodules not lazy attributes",
+    "edits": [
+      {
+        "file": "envlib/__init__.py",
+        "old": "    if name in _SUBMODULES:\n        return importlib.import_module(f'envlib.{name}')\n",
+        "new": ""
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licences.py::test_the_submodules_are_attributes_after_a_bare_import"
+    ]
+  },
+  {
+    "name": "license_url's whitespace and control check dropped",
+    "edits": [
+      {
+        "file": "envlib/metadata.py",
+        "old": "    if len(v) > _LICENSE_URL_MAX or any(",
+        "new": "    if False and any("
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licences.py::test_license_url_must_be_a_plain_http_url"
+    ]
+  },
+  {
+    "name": "license_url's parse error not a ValidationError",
+    "edits": [
+      {
+        "file": "envlib/metadata.py",
+        "old": "    except ValueError as err:\n        msg = f'license_url is not a URL",
+        "new": "    except KeyError as err:\n        msg = f'license_url is not a URL"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licences.py::test_license_url_must_be_a_plain_http_url"
+    ]
+  },
+  {
+    "name": "a non-string stored licence trusted",
+    "edits": [
+      {
+        "file": "envlib/metadata.py",
+        "old": "    if value is not None and not isinstance(value, str):\n",
+        "new": "    if False:\n"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licences.py::test_a_licence_that_is_not_a_string_is_refused_even_when_stored_values_are_trusted"
+    ]
+  },
+  {
+    "name": "a pending deletion not refused",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "    pending = {c['key'] for c in changes.iter_changes()} | set(changes.pending_deletes)",
+        "new": "    pending = {c['key'] for c in changes.iter_changes()}"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_a_deregister_whose_push_failed_is_finished_by_its_retry"
+    ]
+  },
+  {
+    "name": "deregister's own key not exempted",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            _refuse_pending(rcg, self._rcg_cache_path(rcg_conn), own_keys=(dataset_version_id,))\n            if dataset_version_id in rcg.changes().pending_deletes:",
+        "new": "            _refuse_pending(rcg, self._rcg_cache_path(rcg_conn))\n            if dataset_version_id in rcg.changes().pending_deletes:"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_a_deregister_whose_push_failed_is_finished_by_its_retry"
+    ]
+  },
+  {
+    "name": "a deregister retry not finished",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "            if dataset_version_id in rcg.changes().pending_deletes:",
+        "new": "            if False:"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_a_deregister_whose_push_failed_is_finished_by_its_retry"
+    ]
+  },
+  {
+    "name": "the no-op shortcut never taken",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "    return pending & set(own_keys)",
+        "new": "    return set(own_keys)"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_an_unchanged_republish_is_a_no_op"
+    ]
+  },
+  {
+    "name": "a pending replacement not refused",
+    "edits": [
+      {
+        "file": "envlib/catalogue.py",
+        "old": "    replace = rcg._journal.replace_pending",
+        "new": "    replace = False"
+      }
+    ],
+    "tests": [
+      "envlib/tests/test_licence_policy.py::test_an_unpushed_replacement_of_the_catalogue_refuses_every_write"
+    ]
+  }
+]

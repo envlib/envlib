@@ -25,7 +25,16 @@ True
 
 **aggregation_statistic** — the CF cell_methods statistical subset: `point` (instantaneous), `mean`, `sum`, `maximum`, `minimum`, `median`, `mode`, `mid_range`, `variance`, `standard_deviation`, `range`.
 
-**license** — a curated set of open-access data licenses: the Creative Commons family (`CC-BY-4.0`, `CC0-1.0`, ...), `ODbL-1.0`, plus envlib extensions for common non-SPDX data licenses (`Copernicus-1.0`). Only open-access licenses are accepted.
+**license** — a curated set of [SPDX](https://spdx.org/licenses/) data licences, with room for envlib extensions when an owner needs a licence SPDX lacks. Any licence is accepted, open or not. Each entry records whether it is open under the [Open Definition 2.1](https://opendefinition.org/od/2.1/en/) (commercial use included), which a catalogue's [licence policy](publishing.md#a-catalogues-licence-policy) uses:
+
+```python
+>>> [name for name in vocabularies.list('license') if vocabularies.license_is_open(name)]
+['CC-BY-4.0', 'CC-BY-SA-4.0', 'CC0-1.0', 'ODbL-1.0', 'CC-BY-3.0', 'CC-BY-SA-3.0']
+>>> vocabularies.license_is_open('CC-BY-NC-4.0')
+False
+```
+
+A licence outside the vocabulary is written as SPDX's custom form, `LicenseRef-<name>` (letters, digits, `-` and `.`; the `LicenseRef-` prefix spelled exactly so), with the URL of its terms in `license_url`. A custom licence is never open. `license_url` is only for a custom licence: the vocabulary already holds a curated licence's URL. Copernicus products are under `CC-BY-4.0` since July 2025.
 
 **frequency_interval** — envlib's own cadence codes (deliberately *not* pandas offset aliases, whose spellings have changed across pandas versions):
 

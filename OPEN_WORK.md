@@ -2,21 +2,21 @@
 
 Tracks **verification debts** (work done but not yet proven; each has a close-check — remove the item once it passes) and **backlog** (known work not yet started) for the **stack-development track** (the envlib/cfdb/ebooklet packages themselves). The **datasets/ingestion track** (ingest toolkit + per-source repos, dataset selection, the tethys data migration) is tracked separately in `envlib-ingest-base/OPEN_WORK.md` (split 2026-07-19). Items are tagged: `[envlib]` (this repo), `[booklet]`, `[s3func]`, `[ebooklet]`, `[cfdb]`, `[cfdb-ingest]`, `[ifs-download]`, `[infra]`, `[MEGA]` and `[new service]`. The Backlog is grouped by the package an item changes. Completed items move to **`OPEN_WORK_DONE.md`** (newest first), so this file shows only open work.
 
-_Status 2026-11-29 (checked on PyPI):
+_Status 2026-11-30 (checked on PyPI):
 - **The released stack:** booklet 0.12.11, s3func 0.10.0, ebooklet 0.13.2 and cfdb 0.12.1 (ebooklet 0.13.0 and
   cfdb 0.12.0 released 2026-11-24, carrying the MongoDB read path of "EDR plan 1: the MongoDB read path";
   ebooklet 0.13.1 the same day, with the incarnation token from "EDR plan 2: the worker service and MongoDB on
   the swarm"; ebooklet 0.13.2 on 2026-11-25, with `MongoStore(http_session=)` from "EDR plan 3: the API core
   and station data"; cfdb 0.12.1 on 2026-11-27, with the netCDF export fixes of the closed item "[cfdb] ts_ortho
   → netCDF export crashes on the geometry coord"), envlib 0.1.9 (2026-11-26, with the public catalogue matching
-  of "EDR plan 5: catalogue discovery") and envlib-ingest-base 0.8.0.
+  of "EDR plan 5: catalogue discovery") and envlib-ingest-base 0.9.0 (2026-11-29, with the Hilltop module of
+  "Plan 1" in `envlib-ingest-base/OPEN_WORK.md`).
 - **Live datasets:** every one is on ebooklet storage format 3.
-- **Locks:** cfdb, envlib, envlib-api, `envlib-ingest-base` and `-ecan-env` are refreshed to ebooklet 0.13.2
-  (envlib-api's and envlib's are committed; the other three are not yet). envlib-api, `envlib-ingest-base` and
-  `-ecan-env` are re-locked to envlib 0.1.9 too, uncommitted. `-esa-sst`, `-wrf-3k` and `flow-forecast-app-envlib` are on 0.13.0, with uncommitted lock
+- **Locks:** cfdb, envlib, envlib-api, `envlib-ingest-base` and `-ecan-env` are on ebooklet 0.13.2 and cfdb
+  0.12.1, and the last three on envlib 0.1.9, all committed (`-ecan-env` at `e4ee860`, with envlib-ingest-base
+  0.9.0). Its image `envlib-ingest-ecan-env-raw:0.12` runs that stack (deployed 2026-11-30). `-esa-sst`, `-wrf-3k`
+  and `flow-forecast-app-envlib` are still on ebooklet 0.13.0, cfdb 0.11.0 and envlib 0.1.8, with uncommitted lock
   changes of their own. The rest is the item "Refresh locks to booklet 0.12.11 and ebooklet 0.11.2".
-  envlib, envlib-api, `envlib-ingest-base` and `-ecan-env` are re-locked to cfdb 0.12.1 (2026-11-27,
-  uncommitted); envlib's and envlib-api's suites pass on it.
 - **The EDR API is public** at `https://api.envlib.xyz`, behind a Cloudflare Tunnel, with its docs at `/docs/`
   (envlib-api 0.7.0 on PyPI, deployed 2026-11-29 on the swarm stack `envlib-api`, repo `envlib/envlib-api`).
   0.7.0 adds `step` (EDR plan 8) and the docs batch. Plans 1–8 and the umbrella item are closed
@@ -69,21 +69,20 @@ The live rollout of the released stack is tracked in the ingestion file (below).
   PyPI 2026-11-10).
   **Status 2026-11-24:** every lock now has booklet 0.12.11, and ebooklet 0.12.0 or later. The later releases are
   folded into this item.
-  - **Refreshed to ebooklet 0.13.0 and cfdb 0.12.0, uncommitted:** cfdb, envlib and `envlib-ingest-base`; their
-    tests pass.
-  - **Refreshed to cfdb 0.12.1 (2026-11-27, uncommitted):** envlib, envlib-api, `envlib-ingest-base` and
-    `-ecan-env`. envlib's suite (236) and envlib-api's (951) pass on it. `-esa-sst`, `-wrf-3k` and
-    `flow-forecast-app-envlib` are still on cfdb 0.11.0, for the reason below.
-  - **Not touched:** `-ecan-env`, `-esa-sst`, `-wrf-3k` and `flow-forecast-app-envlib`. They hold *uncommitted*
+  - **Refreshed and committed (checked 2026-11-30):** cfdb, envlib, envlib-api, `envlib-ingest-base` and
+    `-ecan-env` are on booklet 0.12.11, ebooklet 0.13.2 and cfdb 0.12.1. envlib's suite (236) and envlib-api's
+    (951) passed on cfdb 0.12.1 (2026-11-27). `-esa-sst`, `-wrf-3k` and `flow-forecast-app-envlib` are still on
+    cfdb 0.11.0, for the reason below.
+  - **Not touched:** `-esa-sst`, `-wrf-3k` and `flow-forecast-app-envlib`. They hold *uncommitted*
     lock refreshes to ebooklet 0.12.0 from another effort, and `-esa-sst` and `-wrf-3k` also hold uncommitted
     `PROVENANCE.md` edits. Mike commits or discards those first, then run in each:
     `uv lock --upgrade-package ebooklet --upgrade-package cfdb --refresh-package ebooklet --refresh-package cfdb`.
     Without `--refresh-package`, uv's cached index silently kept ebooklet 0.12.0 in cfdb's lock on 2026-11-24. Every live remote index is relocated with 144,013 buckets (sweep 2026-11-10), so any dataset
   whose index passes 144,013 keys hangs its next push on booklet 0.12.10. Order by exposure:
   - **esa-sst first:** 16,402 keys of headroom; it runs from its lock.
-  - **ECan:** 128k+ of headroom. Its images `pip install` the newest on their next rebuild, so a rebuild suffices.
-  - **The rest:** ebooklet, cfdb, envlib, `envlib-ingest-base`, `-ecan-env`, `flow-forecast-app-envlib`.
-  - **Done:** `-wrf-3k`. booklet 0.12.11 since `5949b66`; ebooklet 0.11.2 since `eccf098` and `15cdce6` (the floor,
+  - **The rest:** `flow-forecast-app-envlib`.
+  - **Done:** ECan, whose image `envlib-ingest-ecan-env-raw:0.12` runs booklet 0.12.11 and ebooklet 0.13.2
+    (deployed 2026-11-30), and ebooklet, cfdb, envlib and `envlib-ingest-base` (committed locks). `-wrf-3k`: booklet 0.12.11 since `5949b66`; ebooklet 0.11.2 since `eccf098` and `15cdce6` (the floor,
     then the lock). Sky has run on both since 2026-11-12 (`uv sync --locked`), so the forward year was published
     on them.
 
@@ -475,14 +474,24 @@ The live rollout of the released stack is tracked in the ingestion file (below).
          irrevocability, because clause 10 let ECMWF revise it at any time.
        - **Safe to remove:** no live dataset uses it, and stored metadata is not re-validated against the
          vocabulary.
-       - **To update with it:** its uses in envlib's tests (`test_vocabularies.py`, `test_metadata.py`,
-         `test_catalogue.py`, `conftest.py`), the quickstart example, the vocabulary guide, the architecture plan's
-         examples and the CHANGELOG. The "envlib extensions" concept stays, for future non-SPDX licences.
-  - **For the plan:** the credentials a migration needs, and whether the public API skips non-open entries at
-    mirroring (recommended: a per-instance setting, so they never appear) or refuses them at request time.
+       - **Its uses are updated** in the build (the files are listed in the plan's Step 1). The "envlib
+         extensions" concept stays, for future non-SPDX licences.
+  - **Status (2026-11-30): built, not released.** Planned and reviewed in `plans/licence-plan-1.md` (review
+    synthesis beside it; remedies R1–R12 agreed). A migration needs only the commons's credentials
+    (`Catalogue.register_from`), and envlib-api filters at mirroring, per instance (`[refresher] licenses`). Code
+    reviews `envlib-licence-code-1` and `-code-2` done and their remedies applied (`plans/licence-code-*`).
+    Left: envlib 0.2.0 and envlib-api 0.8.0, setting the commons's policy, and the plan's Verification 2.
   - **Close-check:** a closed-licence dataset validates and publishes to a catalogue of its own; the same dataset
     is refused by the commons until its licence is open; after the change it registers in the commons with an
     unchanged `dataset_version_id`; the public API refuses a planted non-open entry.
+- [ ] **[ebooklet + envlib] A credential-free object check for `register_from`** (added 2026-11-30, plan review
+  `envlib-licence-plan-1`, both arms ran it). `Catalogue.register_from` registers a dataset with only the target
+  catalogue's credentials, so it cannot run `fsck`, which lists the remote and needs write credentials. It relies on
+  the source entry having been verified when it was written, and a `verify_objects=False` publish skips that. Both
+  arms registered a remote with a deleted chunk this way (through the plan's earlier design). **Fix direction:** an
+  ebooklet helper that HEADs every object the remote's manifest or index references, over `db_url`, called by
+  `register_from`. **Close-check:** a source entry whose remote lacks one chunk object is refused by
+  `register_from`.
 - [ ] **[envlib] ts_ortho bbox spans 350° across the antimeridian** (added 2026-11-24, plan review `edr-api-plan-3`, Fable; checked live). The two ECan QC streamflow collections (`814fd7…`, `6ca564…`) hold two Chatham Islands stations at lon −176.7. `_extract_state` takes the plain min/max of the station longitudes, so their catalogue `bbox` is `[-176.664, -44.95, 173.84, -42.11]`: almost the whole globe, instead of a box crossing the antimeridian (west > east, which the catalogue already allows for grids). The EDR API copies the `bbox` into each collection's extent, and `Catalogue.query(bbox=…)` matches these collections far too widely. **Fix:** for point datasets, choose the smaller of the two longitude spans (the plain one, or the one across ±180) and write west > east when it crosses. **Close-check:** both collections' `bbox` becomes about `[169.8, -44.95, -176.55, -42.11]` after a re-publish, and a `Catalogue.query(bbox=…)` over the Atlantic no longer matches them. **Status (2026-11-26):** the fix is released in envlib 0.1.9 ("EDR plan 5: catalogue discovery": the shortest arc of the stations reprojected to EPSG:4326, whatever the CRS). Recomputed from the live datasets, both boxes become `[169.76028, -44.95052, -176.55923, -42.10505]`, and the other three station boxes are unchanged (`envlib-api/planning/close-checks-catalogue-2026-11-25.md`). The re-publish waits on the ingestion item "Rebuild the ingest images on envlib 0.1.9, so the station bboxes that cross 180° are corrected", because the ECan images install envlib from PyPI.
 - [ ] **[envlib] Bundle the CF standard-name table v95** (added 2026-11-14). The bundled
       `envlib/vocabularies/standard_name.json` is v94; `vocabularies.refresh()` fetched v95 on 2026-11-14. Regenerate

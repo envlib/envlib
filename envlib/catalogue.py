@@ -13,6 +13,7 @@ import datetime
 import os
 import pathlib
 import re
+import tempfile
 import urllib.parse
 import warnings
 from collections.abc import Iterable
@@ -25,6 +26,7 @@ import pyproj
 import shapely
 import shapely.affinity
 
+from envlib import policy as _policy
 from envlib import vocabularies
 from envlib.metadata import (
     GENERAL_FIELDS,
@@ -58,6 +60,7 @@ FORECAST_REF_COORD = 'forecast_reference_time'
 FORECAST_PERIOD_COORD = 'forecast_period'
 
 _HEX24_RE = re.compile(r'[0-9a-f]{24}')
+_CREATED_AT_SKEW = datetime.timedelta(minutes=5)  # register_from: clocks may differ this much
 _FRACTION_RE = re.compile(r'(?<=:\d\d)\.(\d{1,5})(?!\d)')
 _EPSG_4326 = pyproj.CRS.from_epsg(4326)
 _FULL_CIRCLE_DEG = 360.0
@@ -640,6 +643,7 @@ def _validate_dataset(ds, *, validate_cv: bool) -> dict:
     if missing:
         msg = f'dataset attrs are missing required envlib metadata fields: {missing}.'
         raise ValidationError(msg)
+    meta._check_license_url()
 
     if ds.crs is None:
         msg = 'every envlib dataset must have a CRS (ds.create.crs.from_user_input(...)).'
@@ -682,9 +686,13 @@ def _validate_dataset(ds, *, validate_cv: bool) -> dict:
     }
 
 
-def _apply_derived_attrs(ds, result: dict) -> bool:
-    """Write self-identification ids + the auto-populated standard_name. Returns True if anything changed."""
-    changed = False
+def _derived_attr_changes(ds, result: dict) -> list:
+    """The derived attrs a registration would write: ``[(attrs, key, value), ...]``, empty when none.
+
+    The self-identification ids and the auto-populated standard_name. Reads only, so it also serves a
+    read-only session (``register_from``), which must refuse rather than write.
+    """
+    changes = []
     meta = result['metadata']
     id_attrs = (
         ('envlib_dataset_version_id', result['dataset_version_id']),
@@ -692,15 +700,114 @@ def _apply_derived_attrs(ds, result: dict) -> bool:
     )
     for key, value in id_attrs:
         if ds.attrs.get(key) != value:
-            ds.attrs[key] = value
-            changed = True
+            changes.append((ds.attrs, key, value))
     sn = result['standard_name']
     if sn['action'] == 'populate':
         dv = ds[meta.variable]
         if dv.attrs.get('standard_name') != sn['value']:
-            dv.attrs['standard_name'] = sn['value']
-            changed = True
-    return changed
+            changes.append((dv.attrs, 'standard_name', sn['value']))
+    return changes
+
+
+def _apply_derived_attrs(ds, result: dict) -> bool:
+    """Write self-identification ids + the auto-populated standard_name. Returns True if anything changed."""
+    changes = _derived_attr_changes(ds, result)
+    for attrs, key, value in changes:
+        attrs[key] = value
+    return bool(changes)
+
+
+def _parse_policy(slot) -> dict:
+    """The catalogue's policy from its metadata slot, a ValidationError when this envlib doesn't understand it."""
+    try:
+        return _policy.parse(slot)
+    except _policy.PolicyError as err:
+        msg = f"this envlib does not understand the catalogue's policy ({err}); upgrade envlib before writing to it."
+        raise ValidationError(msg) from err
+
+
+def _check_policy(policy: dict, meta: Metadata):
+    """Refuse a dataset the catalogue's policy does not accept. One helper for every place it is checked."""
+    if policy.get('licenses') == 'any':
+        return
+    why = _policy.licence_refusal(policy, meta.license)
+    if why is not None:
+        msg = f'refused by the catalogue: {why}.'
+        raise ValidationError(msg)
+
+
+def _remote_metadata(rcg_conn):
+    """The catalogue's metadata slot as the REMOTE holds it, through a cold read-only open of a throwaway cache.
+
+    A warm cache keeps a slot the remote no longer has (ebooklet refreshes the local slot only from a newer
+    remote section, never from its absence), and a warm cache opens a catalogue that was deleted. Raises
+    ``ebooklet.RemoteMissingError`` when the catalogue does not exist.
+    """
+    with tempfile.TemporaryDirectory(prefix='envlib-policy-') as tmp:
+        with ebooklet.open_rcg(rcg_conn, pathlib.Path(tmp) / 'remote.rcg', flag='r') as rcg:
+            return rcg.get_metadata()
+
+
+def _refuse_pending(rcg, cache_path, own_keys=()):
+    """Refuse to push a catalogue whose cache holds unpushed changes from an earlier call.
+
+    A push sends everything pending in the cache, so a change left by an earlier failed push (an entry the
+    policy never judged) or by an interrupted ``set_policy`` (a metadata edit) would otherwise ride along.
+    ``own_keys`` are the keys this call writes: a retry of the same write is fine. Returns those of them that
+    are pending, which the caller must push even if the entry looks unchanged.
+    """
+    changes = rcg.changes()
+    pending = {c['key'] for c in changes.iter_changes()} | set(changes.pending_deletes)
+    foreign = sorted(k for k in pending if k not in own_keys)
+    ## ebooklet records an unpushed metadata edit, and an unpushed replacement of the whole catalogue (a flag='n'
+    ## open), only on its journal; read them directly, so a rename fails loudly
+    meta = rcg._journal.meta_pending
+    replace = rcg._journal.replace_pending
+    if foreign or meta or replace:
+        what = ', '.join(
+            [
+                *foreign[:5],
+                *(['the catalogue metadata'] if meta else []),
+                *(['a replacement of the whole catalogue'] if replace else []),
+            ]
+        )
+        retry = 'Retry that call (a publish, register or deregister), or discard' if foreign else 'Discard'
+        msg = (
+            f'this catalogue cache holds unpushed changes from an earlier call ({what}). {retry} them '
+            f"(ebooklet.open_rcg(conn, {str(cache_path)!r}, flag='w') then .changes().discard()), or delete that "
+            'cache file.'
+        )
+        raise ValidationError(msg)
+    return pending & set(own_keys)
+
+
+def set_license(ds, license: str, license_url: str | None = None):  # noqa: A002 - the field's own name
+    """Change a dataset's licence in place, on a dataset open for writing.
+
+    Validates the new licence like any ``Metadata`` setter, writes ``envlib_license``, and writes or DELETES
+    ``envlib_license_url``. That is why the docs use this rather than ``ds.attrs.update(meta.to_dict())``:
+    ``to_dict()`` omits an unset field and ``update`` never deletes, so a custom licence's old URL would stay.
+    ``license`` is not an identity field, so the dataset keeps its ``dataset_version_id``. Push (an
+    ``EDataset``), then re-register it, for catalogue entries to follow.
+
+    Args:
+        ds (cfdb.Dataset | cfdb.EDataset): an open dataset (``flag='w'``) carrying envlib metadata.
+        license: a curated licence (``envlib.vocabularies.list('license')``) or ``LicenseRef-<idstring>``.
+        license_url: the URL of a ``LicenseRef-`` licence's terms; required with one, refused otherwise.
+    """
+    meta = Metadata.from_attrs(ds.attrs, validate_cv=False)
+    meta.license = license
+    meta.license_url = license_url
+    missing = [f for f in ('license', 'license_url') if f in meta.missing_fields()]
+    if missing:
+        msg = f'set_license: missing {missing}.'
+        raise ValidationError(msg)
+    meta._check_license_url()
+    ds.attrs['envlib_license'] = meta.license
+    if meta.license_url is None:
+        ds.attrs.pop('envlib_license_url', None)
+    else:
+        ds.attrs['envlib_license_url'] = meta.license_url
 
 
 ###################################################
@@ -1095,6 +1202,9 @@ class Catalogue:
             # before: skip CV re-validation (validation on change only).
             first_time = eds.attrs.get('envlib_dataset_version_id') is None
             result = _validate_dataset(eds, validate_cv=first_time)
+            ## The catalogue's policy, on the session's own attrs and before anything is pushed. A refused
+            ## publish pushes nothing; _upsert_entry checks again under the catalogue's write lock.
+            _check_policy(self._read_policy(rcg_remote_conn), result['metadata'])
             _apply_derived_attrs(eds, result)
             _raise_on_push_failure(eds.push(), 'publish: pushing the dataset data')
 
@@ -1115,6 +1225,7 @@ class Catalogue:
         with cfdb.open_edataset(member_conn, local_path, flag='w', **open_kwargs) as eds:
             first_time = eds.attrs.get('envlib_dataset_version_id') is None
             result = _validate_dataset(eds, validate_cv=first_time)
+            _check_policy(self._read_policy(rcg_remote_conn), result['metadata'])
             if _apply_derived_attrs(eds, result):
                 _raise_on_push_failure(eds.push(), 'register: pushing the self-identification attrs')
 
@@ -1122,6 +1233,158 @@ class Catalogue:
             _verify_remote_objects(member_conn)
         self._upsert_entry(rcg_remote_conn, member_conn, result)
         return result
+
+    def register_from(self, source_rcg, dataset_version_id: str, target_rcg, **open_kwargs) -> dict:
+        """Register a dataset in ``target_rcg`` from its entry in another catalogue: a migration.
+
+        The way a dataset already in a catalogue of its own moves into another one (the commons, say) with only
+        the target catalogue's write credentials. The member dataset is opened read-only, so the owner's
+        credentials are not needed; for that reason it refuses a dataset whose attrs would still need writing
+        (no stamped ids, or a ``standard_name`` to populate), which only the owner can do (``register``).
+
+        The entry's connection details and ``created_at`` are copied from the source entry, never retyped, so the
+        new entry points at exactly the same remote and the order of a dataset's versions is kept. Its licence
+        goes through the target's policy like any other write.
+
+        Not verified here: that the remote's objects are all present. ``fsck`` needs write credentials, so this
+        relies on the source entry having been written by envlib's ``publish``/``register``, which verify by
+        default. A source entry written with ``verify_objects=False`` carries no such assurance.
+
+        Args:
+            source_rcg (ebooklet.S3Connection | dict | str): the catalogue that lists the dataset; read only, so a
+                public URL serves.
+            dataset_version_id: the entry to copy.
+            target_rcg (ebooklet.S3Connection | dict | str): the catalogue to register it in; needs its write
+                credentials.
+            **open_kwargs (Any): passed to ``cfdb.open_edataset``.
+        """
+        source_conn = _as_connection(source_rcg)
+        with ebooklet.open_rcg(source_conn, self._rcg_cache_path(source_conn), flag='r') as rcg:
+            entry = rcg.get(dataset_version_id)
+        if entry is None:
+            msg = f'register_from: the source catalogue lists no entry {dataset_version_id!r}.'
+            raise ValidationError(msg)
+        stored_conn = entry.get('remote_conn') or {}
+        absent = [f for f in ('bucket', 'db_key', 'db_url') if not stored_conn.get(f)]
+        if absent:
+            msg = (
+                f'register_from: the source entry {dataset_version_id!r} has no {absent} in its remote_conn. The '
+                'dataset is read through db_url, and bucket and db_key are what a later delete or re-point uses. '
+                'Re-register it at the source first.'
+            )
+            raise ValidationError(msg)
+        created_at = (entry.get('user_meta') or {}).get('created_at')
+        if created_at is not None:
+            try:
+                stamp = _parse_iso(created_at) if isinstance(created_at, str) else None
+            except (ValueError, TypeError, OverflowError):
+                stamp = None
+            limit = datetime.datetime.now(datetime.timezone.utc) + _CREATED_AT_SKEW
+            if stamp is None or stamp > limit:
+                msg = (
+                    f'register_from: the source entry {dataset_version_id!r} has created_at {created_at!r}, which is '
+                    "not an ISO time or lies in the future. It orders the dataset's versions, so it is not copied."
+                )
+                raise ValidationError(msg)
+        fields = ('db_key', 'bucket', 'endpoint_url', 'db_url')
+        member_conn = ebooklet.S3Connection(**{f: stored_conn.get(f) for f in fields})
+        local_path = self._cache_dir / f'{_conn_cache_key(member_conn)}.cfdb'
+        with cfdb.open_edataset(member_conn, local_path, flag='r', **open_kwargs) as eds:
+            result = _validate_dataset(eds, validate_cv=False)
+            pending = [key for _attrs, key, _value in _derived_attr_changes(eds, result)]
+        if pending:
+            msg = (
+                f"register_from: the dataset still needs {pending} written into its attrs, which needs the owner's "
+                'write credentials; the owner registers it once (register) first.'
+            )
+            raise ValidationError(msg)
+        if result['dataset_version_id'] != dataset_version_id:
+            msg = (
+                f'register_from: the dataset at {member_conn.db_url} identifies as {result["dataset_version_id"]!r}, '
+                f"not the source entry's {dataset_version_id!r}."
+            )
+            raise ValidationError(msg)
+        ## the target's own created_at stands if it already holds the entry ("set once, at first registration")
+        self._upsert_entry(target_rcg, member_conn, result, created_at=created_at)
+        return result
+
+    def _read_policy(self, rcg_remote_conn) -> dict:
+        """The catalogue's policy, from this client's cache (refreshed by the open), without the write lock.
+
+        A cache is fail-safe for a write check: ebooklet refreshes the cached slot whenever the remote's is newer,
+        so a stale cache can only hold a policy the remote has since lost, never miss one it has. A catalogue
+        that doesn't exist yet has none.
+        """
+        rcg_conn = _as_connection(rcg_remote_conn)
+        try:
+            with ebooklet.open_rcg(rcg_conn, self._rcg_cache_path(rcg_conn), flag='r') as rcg:
+                slot = rcg.get_metadata()
+        except ebooklet.RemoteMissingError:
+            return dict(_policy.DEFAULT)
+        return _parse_policy(slot)
+
+    def policy(self, rcg_remote_conn) -> dict:
+        """The policy a catalogue declares, ``{'licenses': 'open' | 'any'}``, as the catalogue itself holds it.
+
+        Read from the remote, never from this client's cache, so it reports a catalogue that was replaced (and
+        lost its record) truthfully. Works over a public URL. A catalogue that doesn't exist declares nothing.
+        Raises ValidationError when this envlib doesn't understand the record.
+        """
+        try:
+            slot = _remote_metadata(_as_connection(rcg_remote_conn))
+        except ebooklet.RemoteMissingError:
+            return dict(_policy.DEFAULT)
+        return _parse_policy(slot)
+
+    def set_policy(self, rcg_remote_conn, *, licenses: str) -> dict:
+        """Declare what a catalogue accepts. ``licenses='open'``: open licences only; ``'any'``: no rule.
+
+        Needs the catalogue's write credentials, and the catalogue must exist (it is never created here).
+        ``'open'`` is refused while any entry's licence is not open, so the declaration is true when made.
+        The record lives in the catalogue's metadata slot; a catalogue REPLACED or recreated loses it, so set
+        it again after one: this compares with the catalogue's own record, never a cached one, so it does. It
+        refuses while this client's cache holds unpushed changes, and on a failed push it discards its own.
+
+        Returns the policy now declared.
+        """
+        rcg_conn = _as_connection(rcg_remote_conn)
+        cache_path = self._rcg_cache_path(rcg_conn)
+        try:  # a cold read: 'w' (and a warm cache) would create, or recreate, a missing catalogue
+            _remote_metadata(rcg_conn)
+        except ebooklet.RemoteMissingError as err:
+            where = rcg_conn.db_url or rcg_conn.db_key
+            msg = f'set_policy: there is no catalogue at {where!r} to declare a policy for.'
+            raise ValidationError(msg) from err
+        with ebooklet.open_rcg(rcg_conn, cache_path, flag='w') as rcg:
+            _refuse_pending(rcg, cache_path)
+            slot = _remote_metadata(rcg_conn)  # again, now that the lock is held
+            try:
+                new_slot = _policy.with_licenses(slot, licenses)
+            except _policy.PolicyError as err:
+                msg = f'set_policy: {err}.'
+                raise ValidationError(msg) from err
+            if licenses == 'open':
+                closed = sorted(
+                    key
+                    for key in list(rcg.keys())
+                    if _HEX24_RE.fullmatch(str(key))
+                    and not vocabularies.license_is_open(((rcg.get(key) or {}).get('user_meta') or {}).get('license'))
+                )
+                if closed:
+                    msg = f"set_policy: these entries' licences are not open, so it can't be declared: {closed}."
+                    raise ValidationError(msg)
+            if new_slot != slot:
+                rcg.set_metadata(new_slot)
+                try:
+                    result = rcg.changes().push()
+                except BaseException:
+                    rcg.changes().discard()
+                    raise
+                if result.failures:
+                    rcg.changes().discard()
+                    _raise_on_push_failure(result, 'set_policy: pushing the policy')
+        self.refresh()
+        return _policy.parse(new_slot)
 
     def deregister(
         self,
@@ -1142,49 +1405,64 @@ class Catalogue:
         """
         rcg_conn = _as_connection(rcg_remote_conn)
         with ebooklet.open_rcg(rcg_conn, self._rcg_cache_path(rcg_conn), flag='w') as rcg:
-            entry = rcg.get(dataset_version_id)
-            if entry is None:
-                msg = f'no catalogue entry for dataset_version_id {dataset_version_id!r}.'
-                raise ValidationError(msg)
-            if delete_data:
-                target_conn = entry.get('remote_conn') or {}
-                target = (target_conn.get('endpoint_url'), target_conn.get('bucket'), target_conn.get('db_key'))
-                # list() first: fetching entries while iterating keys() would
-                # deadlock on the underlying booklet thread lock.
-                for other_key in list(rcg.keys()):
-                    if other_key == dataset_version_id or not _HEX24_RE.fullmatch(str(other_key)):
-                        continue
-                    other = rcg.get(other_key) or {}
-                    other_conn = other.get('remote_conn') or {}
-                    if (other_conn.get('endpoint_url'), other_conn.get('bucket'), other_conn.get('db_key')) == target:
-                        msg = (
-                            f'refusing delete_data=True: entry {other_key!r} references the same remote '
-                            f'target ({target[2]!r} in bucket {target[1]!r}); deleting would destroy its data. '
-                            f'Deregister without delete_data, or resolve the shared target first.'
-                        )
-                        raise ValidationError(msg)
-                if access_key_id is None or access_key is None:
-                    msg = 'delete_data=True needs the data owner credentials (access_key_id/access_key).'
-                    raise ValidationError(msg)
-                member_conn = ebooklet.S3Connection(
-                    access_key_id=access_key_id,
-                    access_key=access_key,
-                    db_key=target_conn.get('db_key'),
-                    bucket=target_conn.get('bucket'),
-                    endpoint_url=target_conn.get('endpoint_url'),
-                )
-                with member_conn.open('w') as session:
-                    session.delete_remote()
-            del rcg[dataset_version_id]
-            _raise_on_push_failure(rcg.changes().push(), 'deregister: pushing the catalogue entry removal')
+            _refuse_pending(rcg, self._rcg_cache_path(rcg_conn), own_keys=(dataset_version_id,))
+            if dataset_version_id in rcg.changes().pending_deletes:
+                ## A retry of a deregister whose catalogue push failed: the removal is still pending in the cache
+                ## (and the data, if delete_data was asked, already went), so finish it. A pending WRITE of this
+                ## key (a failed publish) is not a removal, and goes through the lookup below like any other.
+                ## (No refresh in here: it opens this same cache file, which the session still holds.)
+                _raise_on_push_failure(rcg.changes().push(), 'deregister: pushing the catalogue entry removal')
+            else:
+                self._deregister_in(rcg, dataset_version_id, delete_data, access_key_id, access_key)
         self.refresh()
+
+    def _deregister_in(self, rcg, dataset_version_id, delete_data, access_key_id, access_key):
+        """deregister's removal, inside its catalogue write session."""
+        entry = rcg.get(dataset_version_id)
+        if entry is None:
+            msg = f'no catalogue entry for dataset_version_id {dataset_version_id!r}.'
+            raise ValidationError(msg)
+        if delete_data:
+            target_conn = entry.get('remote_conn') or {}
+            target = (target_conn.get('endpoint_url'), target_conn.get('bucket'), target_conn.get('db_key'))
+            # list() first: fetching entries while iterating keys() would
+            # deadlock on the underlying booklet thread lock.
+            for other_key in list(rcg.keys()):
+                if other_key == dataset_version_id or not _HEX24_RE.fullmatch(str(other_key)):
+                    continue
+                other = rcg.get(other_key) or {}
+                other_conn = other.get('remote_conn') or {}
+                if (other_conn.get('endpoint_url'), other_conn.get('bucket'), other_conn.get('db_key')) == target:
+                    msg = (
+                        f'refusing delete_data=True: entry {other_key!r} references the same remote '
+                        f'target ({target[2]!r} in bucket {target[1]!r}); deleting would destroy its data. '
+                        f'Deregister without delete_data, or resolve the shared target first.'
+                    )
+                    raise ValidationError(msg)
+            if access_key_id is None or access_key is None:
+                msg = 'delete_data=True needs the data owner credentials (access_key_id/access_key).'
+                raise ValidationError(msg)
+            member_conn = ebooklet.S3Connection(
+                access_key_id=access_key_id,
+                access_key=access_key,
+                db_key=target_conn.get('db_key'),
+                bucket=target_conn.get('bucket'),
+                endpoint_url=target_conn.get('endpoint_url'),
+            )
+            with member_conn.open('w') as session:
+                session.delete_remote()
+        del rcg[dataset_version_id]
+        _raise_on_push_failure(rcg.changes().push(), 'deregister: pushing the catalogue entry removal')
 
     # -- entry construction ----------------------------------------------------
 
-    def _upsert_entry(self, rcg_remote_conn, member_conn: ebooklet.S3Connection, result: dict):
+    def _upsert_entry(self, rcg_remote_conn, member_conn: ebooklet.S3Connection, result: dict, *, created_at=None):
         rcg_conn = _as_connection(rcg_remote_conn)
         dataset_version_id = result['dataset_version_id']
         with ebooklet.open_rcg(rcg_conn, self._rcg_cache_path(rcg_conn), flag='c') as rcg:
+            own_pending = _refuse_pending(rcg, self._rcg_cache_path(rcg_conn), own_keys=(dataset_version_id,))
+            ## The authoritative policy check: under the catalogue's write lock, on every entry write.
+            _check_policy(_parse_policy(rcg.get_metadata()), result['metadata'])
             existing = rcg.get(dataset_version_id)
             existing_meta = (existing or {}).get('user_meta') or {}
             ## dataset_type is not an identity field, so two datasets differing ONLY by type
@@ -1206,14 +1484,16 @@ class Catalogue:
 
             now = _utc_now_iso()
             user_meta = _build_user_meta(result, member_conn)
-            user_meta['created_at'] = existing_meta.get('created_at') or now
+            user_meta['created_at'] = existing_meta.get('created_at') or created_at or now
 
             comparable_new = {k: v for k, v in user_meta.items() if k != 'modified_at'}
             comparable_old = {k: v for k, v in existing_meta.items() if k != 'modified_at'}
             stored_conn = (existing or {}).get('remote_conn') or {}
             conn_changed = stored_conn != member_conn.to_dict()
-            if existing is not None and comparable_new == comparable_old and not conn_changed:
-                return  # true no-op: do not bump modified_at, do not push
+            ## A true no-op does not bump modified_at or push. An entry still pending from a failed push is not
+            ## one: the cache holds it, the catalogue does not, so the retry must push it.
+            if existing is not None and comparable_new == comparable_old and not conn_changed and not own_pending:
+                return
 
             user_meta['modified_at'] = now
             rcg.add(member_conn, key=dataset_version_id, user_meta=user_meta)

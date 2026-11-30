@@ -259,7 +259,7 @@ def _grid_meta(**overrides):
         'utc_offset': '+00:00',
         'spatial_resolution': '0.25deg',
         'version': '1',
-        'license': 'Copernicus-1.0',
+        'license': 'CC-BY-SA-4.0',  # differs from the station entry's, so licence queries discriminate
         'attribution': 'C3S',
         'dataset_version_id': 'a' * 24,
         'dataset_id': 's' * 12 + 'e' * 12,
@@ -401,7 +401,7 @@ def test_distinct_plural_properties(query_cat):
     assert query_cat.owners == ['ecan', 'ecmwf']
     assert query_cat.product_codes == ['era5']
     assert query_cat.features == ['atmosphere']
-    assert query_cat.licenses == ['CC-BY-4.0', 'Copernicus-1.0']
+    assert query_cat.licenses == ['CC-BY-4.0', 'CC-BY-SA-4.0']
     assert query_cat.dataset_types == ['grid', 'ts_ortho']
     assert query_cat.versions == ['1', '2']
     assert query_cat.methods == ['simulation']

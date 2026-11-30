@@ -92,3 +92,77 @@ Once an entry is delisted, envlib no longer tracks the dataset — so removing t
 2. **Direct storage deletion**: open the remote with your own credentials and call ebooklet's `delete_remote()` (or delete the objects at the bucket level). envlib is not involved and no safety check applies.
 
 There is no tombstone: after retraction the id simply resolves to nothing. If you've published DOIs pointing at a dataset, prefer delisting over retraction.
+
+## A catalogue's licence policy
+
+envlib describes and publishes data under any licence: an open one from the [licence vocabulary](vocabularies.md#the-vocabularies), a closed one such as `CC-BY-NC-4.0`, or a custom `LicenseRef-<name>` with a `license_url`. A catalogue can declare that it accepts **open licences only**, judged against the [Open Definition](https://opendefinition.org/od/2.1/en/) (commercial use included). envlib (from 0.2.0) then refuses any other licence there, whoever writes. The public envlib commons declares it.
+
+```python
+>>> cat.set_policy(rcg_conn, licenses='open')
+{'licenses': 'open'}
+>>> cat.policy(rcg_conn)
+{'licenses': 'open'}
+```
+
+The check runs on every `publish`, `register` and `register_from`, whether or not the dataset was registered before. A `publish` refused by the policy pushes nothing, unless the policy was declared while it ran: then the data reaches your storage, but no entry is written. `licenses='any'` removes the declaration.
+
+- **Setting `'open'` is refused while any entry's licence is not open,** so the declaration is true when it is made.
+- **The record lives in the catalogue's metadata.** A catalogue that is replaced or recreated loses it, so run `set_policy` again after either. `set_policy` and `policy` read the catalogue's own record, never your client's cached copy, so this works from any client.
+- **A write refuses while your client's cached catalogue holds unpushed changes from an earlier call** (a push that failed, say), because the next push would send them unchecked. Retry that call, or discard them as the message says.
+- **An envlib that doesn't understand a catalogue's policy refuses to write there,** and asks you to upgrade. Reading is never affected.
+- **envlib older than 0.2.0 ignores the policy,** and drops `license_url` when it re-publishes a dataset, so upgrade before using a custom licence. The [envlib API](https://api.envlib.xyz) checks licences as well, so a non-open entry is not served from the commons either way.
+
+## Moving a dataset into the commons
+
+`license` is not an identity field, so a dataset keeps its `dataset_version_id` when its licence changes. A dataset published under a closed licence in a catalogue of its own can therefore join the commons later, as the same dataset. Here an owner's dataset is under a custom licence in their own catalogue:
+
+<!-- invisible-code-block: python
+from envlib.tests.docs_support import make_era5_temp, public_url, s3_conns
+make_era5_temp('era5_temp_v2.cfdb', version='2', license='LicenseRef-acme-terms', license_url='https://acme.example/terms')
+acme_conn, own_conn = s3_conns('datasets/era5_temp_v2.cfdb', rcg_key='acme/catalogue.rcg')
+own_url = public_url('acme/catalogue.rcg')
+-->
+
+```python
+owner = envlib.Catalogue(remotes=[own_conn])
+dataset_version_id = owner.publish('era5_temp_v2.cfdb', acme_conn, own_conn)['dataset_version_id']
+```
+
+The commons reads the owner's catalogue by its public URL (`own_url`), with no credentials of the owner's, and refuses it:
+
+```python
+>>> cat.register_from(own_url, dataset_version_id, rcg_conn)  # doctest: +ELLIPSIS
+Traceback (most recent call last):
+...
+envlib.metadata.ValidationError: refused by the catalogue: this catalogue accepts open licences only ...
+```
+
+The owner changes the licence with `envlib.set_license`, pushes, and re-registers in their own catalogue. `set_license` also removes the old `license_url`, which `ds.attrs.update(meta.to_dict())` would leave behind. Then the commons registers the dataset from the owner's catalogue entry:
+
+```python
+import cfdb
+
+with cfdb.open_edataset(acme_conn, 'era5_temp_v2.cfdb', flag='w') as ds:
+    envlib.set_license(ds, 'CC-BY-4.0')
+    ds.push()
+owner.register(acme_conn, own_conn)
+cat.register_from(own_url, dataset_version_id, rcg_conn)
+```
+
+```python
+>>> [ref.dataset_version_id for ref in cat.datasets] == [dataset_version_id]
+True
+```
+
+- **Only the commons's credentials are needed** for `register_from`. It reads the source catalogue and the dataset read-only, through the entry's `db_url`, which the entry must therefore have (with its `bucket` and `db_key`, which a later delete or re-point uses).
+- **It copies the source entry's connection and `created_at`,** so the new entry points at the same data and the dataset's versions keep their order. A `created_at` that isn't a past ISO time is refused. If the commons already holds the entry, its own `created_at` stands.
+- **It trusts the copied connection:** it reads only `db_url`, so `bucket`, `db_key` and `endpoint_url` are copied as the source entry states them. Register from catalogues you trust.
+- **It refuses a dataset whose attributes still need writing** (one never registered, or one with a `standard_name` to fill in). Only the owner can write those, with `register`.
+- **It does not re-verify the hosted objects:** that takes the owner's credentials. It relies on the source entry, which `publish` and `register` write only after verifying the remote (`verify_objects=True`, the default).
+- **Afterwards the owner decides** whether the dataset stays in their own catalogue. Deregister it there only after `register_from`, which reads that entry.
+
+## Leaving the commons
+
+An owner can take a dataset out of the commons at any time, for any reason: a licence released by mistake, for example. The trust that runs the commons holds its write credentials, so it deregisters the entry on the owner's request. For now, ask by opening an issue on [envlib's GitHub repository](https://github.com/envlib/envlib/issues). Deleting the hosted data stays with the owner, through [direct storage deletion](#deleting-data-after-a-plain-delist).
+
+To re-license a commons dataset under a closed licence, ask for the delisting **first**. Until it is delisted, the commons entry still shows the open licence it was registered under.

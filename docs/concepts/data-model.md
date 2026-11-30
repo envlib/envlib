@@ -47,7 +47,7 @@ The hash constructions are permanent public contracts, locked by golden-vector t
 
 ## The other metadata categories
 
-- **General Metadata** — mutable, non-identity: `license` and `attribution` (required; defined by the owner, mirrors may not override them), plus optional `description`, `derived_from` (machine-traversable lineage: `dataset_version_id`s and/or DOI URLs), and `doi`.
+- **General Metadata** — mutable, non-identity: `license` and `attribution` (required; defined by the owner, mirrors may not override them), plus optional `description`, `derived_from` (machine-traversable lineage: `dataset_version_id`s and/or DOI URLs), and `doi`. A custom `LicenseRef-` licence also needs `license_url`, the URL of its terms.
 - **State Metadata** — extracted automatically at registration, never hand-set: the WGS84 `bbox`, `time_start`/`time_end`, `dataset_type` (`grid` or `ts_ortho`), and grid steps. This is what spatial/temporal queries filter on.
 - **Provenance** — set by the catalogue: `created_at` (first registration; decides "latest version"), `modified_at` (bumped only when a re-registration actually changes the entry), `data_url` (the public HTTP location, when configured).
 

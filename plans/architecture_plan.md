@@ -91,7 +91,7 @@ These fields do not affect identity. `license` and `attribution` are required at
 
 | Field | Type | Derives dataset_version_id | Status | CV Source |
 |-------|------|--------------------|--------|-----------|
-| license | str | no | required | curated SPDX subset + envlib extensions (open-access data licenses only) |
+| license | str | no | required | curated SPDX subset + envlib extensions, each flagged open or not, or a custom `LicenseRef-` (amended 2026-11-30) |
 | attribution | str | no | required | free-form |
 | description | str \| None | no | optional | free-form |
 | derived_from | list[str] \| None | no | optional | list of `dataset_version_id`s and/or DOI URLs |
@@ -305,7 +305,7 @@ This means a dataset created in 2026 with `method='total_count'` (valid at that 
 | processing_level | envlib-defined | 3 | `processing_level.json` |
 | frequency_interval | envlib-defined frequency codes | 12 | `frequency_interval.json` |
 | feature | envlib-defined (mapped to ENVO URIs) | ~10-15 | `feature.json` |
-| license | curated SPDX subset + envlib extensions for common non-SPDX open-access data licenses | ~10-20 | `license.json` |
+| license | curated SPDX subset + envlib extensions for common non-SPDX data licenses, each flagged open or not (amended 2026-11-30) | ~10-20 | `license.json` |
 | standard_name | CF Conventions (via NVS P07 SKOS collection) | ~4000+ | `standard_name.json` |
 | product_code | free-form slug (see product_code rules) | — | — |
 
@@ -324,18 +324,19 @@ This means a dataset created in 2026 with `method='total_count'` (valid at that 
 - `land` — general land surface, terrain
 - (extensible — refine during implementation)
 
-**license** (curated SPDX subset + envlib extensions, restricted to open-access data licenses):
+**license** (curated SPDX subset + envlib extensions; open-access only until the amendment of 2026-11-30 below):
 - `CC-BY-4.0`, `CC-BY-SA-4.0`, `CC-BY-NC-4.0`, `CC-BY-NC-SA-4.0`
 - `CC0-1.0` (public domain dedication)
 - `ODbL-1.0` (Open Data Commons)
 - `CC-BY-3.0`, `CC-BY-SA-3.0`
-- **envlib extensions** — non-SPDX open-access data licenses commonly required by data owners (e.g., `Copernicus-1.0` for ECMWF/Copernicus products). Added as needed to accommodate real-world licensing that does not map cleanly to SPDX. Only open-access licenses are accepted — proprietary or non-open licenses are rejected.
+- **envlib extensions** — non-SPDX data licenses commonly required by data owners (`Copernicus-1.0` was one until 2026-11-30, when it was removed: ECMWF moved Copernicus products to CC-BY-4.0 in July 2025). Added as needed to accommodate real-world licensing that does not map cleanly to SPDX. (Until 2026-11-30 only open-access licenses were accepted; see the amendment below.)
 - (refine during implementation)
-- **Amended 2026-11-30 (Mike), not yet built:** the software and the standard take any licence, and only the
+- **Amended 2026-11-30 (Mike), built in envlib 0.2.0:** the software and the standard take any licence, and only the
   commons is open-only, where open means the Open Definition (commercial use allowed). The curated SPDX subset
   and its envlib extensions stay as above. Each entry gains an `open` flag, and closed licences are admitted as
-  curated entries or as a custom `LicenseRef-<org>-<name>` with a URL for its terms. The open-licence check moves
-  to the commons's boundary. Tracked in `OPEN_WORK.md` as "The software for any licence, the commons open-only".
+  curated entries or as a custom `LicenseRef-<idstring>` (SPDX's grammar) with a URL for its terms in
+  `license_url`. The open-licence check moves to the boundary of any catalogue that declares itself open-only, as
+  the commons does (`plans/licence-plan-1.md`). Tracked in `OPEN_WORK.md` as "The software for any licence, the commons open-only".
 
 **processing_level** (envlib-defined):
 
@@ -521,7 +522,7 @@ cat.deregister(
 - **Env-var override**: `ENVLIB_PUBLIC_RCG_URL` overrides the hardcoded default, useful for testing, alternative mirrors, or if the canonical public RCG moves.
 - **Write access**: for v1, only the envlib maintainer has write access to the public RCG; external registrations happen via a separate vetted process (out of scope for this plan). Writes by arbitrary users to the public RCG are not supported.
 - **License sub-policy**: the public RCG accepts any of envlib's supported open-access licenses (all values in the `license` CV — CC-BY variants, CC0, ODbL, envlib extensions like `Copernicus-1.0`, etc.). No stricter sub-policy is applied. Consumers who need only the most-open subset (e.g., CC0 / CC-BY only) can filter on the `license` field via `cat.query()`.
-  - **Superseded 2026-11-30 (Mike), not yet built:** the public RCG accepts only licences open under the Open
+  - **Superseded 2026-11-30 (Mike), built in envlib 0.2.0:** the public RCG accepts only licences open under the Open
     Definition, commercial use included, so CC-BY-NC-4.0 and CC-BY-NC-SA-4.0 are no longer accepted (no live
     dataset uses them). Mike: "the envlib trust should be strict with their open license, but allow the software
     to not restrict the license. and that will hopefully encourage data owners to use the more open license as
@@ -599,7 +600,7 @@ meta = envlib.Metadata(
     utc_offset='+00:00',
     spatial_resolution='0.25deg',
     version='2',
-    license='Copernicus-1.0',
+    license='CC-BY-4.0',
     attribution='Generated using Copernicus Climate Change Service information',
 )
 
@@ -694,7 +695,7 @@ envlib/
 │   ├── frequency_interval.json # envlib-defined frequency codes
 │   ├── feature.json         # envlib-defined (mapped to ENVO)
 │   ├── standard_name.json   # CF Conventions (from NVS P07)
-│   └── license.json         # curated SPDX subset + envlib open-access extensions
+│   └── license.json         # curated SPDX subset + envlib extensions, each flagged open or not
 └── tests/
     ├── __init__.py
     ├── conftest.py

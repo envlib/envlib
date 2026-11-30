@@ -449,8 +449,8 @@ def page_teardown(namespace):
 # State a reader is assumed to already have (their own file, their own connections).
 
 
-def make_era5_temp(path='era5_temp_v1.cfdb'):
-    """The gridded dataset built on the Producing Datasets page."""
+def make_era5_temp(path='era5_temp_v1.cfdb', **meta_overrides):
+    """The gridded dataset built on the Producing Datasets page (``meta_overrides``: other metadata values)."""
     meta = {
         'feature': 'atmosphere',
         'variable': 'temperature',
@@ -463,9 +463,10 @@ def make_era5_temp(path='era5_temp_v1.cfdb'):
         'utc_offset': '+00:00',
         'spatial_resolution': '0.25deg',
         'version': '1',
-        'license': 'Copernicus-1.0',
+        'license': 'CC-BY-4.0',
         'attribution': 'Generated using Copernicus Climate Change Service information',
     }
+    meta.update(meta_overrides)
     lats = np.arange(-44.0, -41.75, 0.25)
     lons = np.arange(170.0, 172.25, 0.25)
     times = np.arange('2020-01-01T00', '2020-01-02T00', dtype='datetime64[h]')
@@ -481,7 +482,12 @@ def make_era5_temp(path='era5_temp_v1.cfdb'):
     return path
 
 
-def s3_conns(db_key='datasets/era5_temp_v1.cfdb'):
+def public_url(db_key):
+    """The credential-free public URL of an object in the docs' bucket (placeholder form)."""
+    return f'{PLACEHOLDER_ENDPOINT}/{BUCKET}/{db_key}'
+
+
+def s3_conns(db_key='datasets/era5_temp_v1.cfdb', rcg_key='catalogue.rcg'):
     """A member and a catalogue connection, in the docs' placeholder form."""
     data_conn = ebooklet.S3Connection(
         access_key_id='...',
@@ -496,6 +502,6 @@ def s3_conns(db_key='datasets/era5_temp_v1.cfdb'):
         access_key='...',
         bucket=BUCKET,
         endpoint_url=PLACEHOLDER_ENDPOINT,
-        db_key='catalogue.rcg',
+        db_key=rcg_key,
     )
     return data_conn, rcg_conn

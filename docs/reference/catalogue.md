@@ -12,6 +12,23 @@
     options:
       show_root_heading: true
 
+::: envlib.catalogue.set_license
+    options:
+      show_root_heading: true
+
+## A catalogue's policy
+
+What a catalogue declares it accepts (`Catalogue.set_policy`, `Catalogue.policy`), as plain data. envlib-api
+reads it from its mirror of the catalogue with these functions.
+
+::: envlib.policy.parse
+    options:
+      show_root_heading: true
+
+::: envlib.policy.licence_refusal
+    options:
+      show_root_heading: true
+
 ## Matching on plain data
 
 `Catalogue.query()` and `Catalogue.distinct()` are these functions over the catalogue's entries. They

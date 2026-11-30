@@ -68,7 +68,7 @@ meta = envlib.Metadata(
     utc_offset='+00:00',
     spatial_resolution='0.25deg',
     version='1',
-    license='Copernicus-1.0',
+    license='CC-BY-4.0',
     attribution='Generated using Copernicus Climate Change Service information',
 )
 

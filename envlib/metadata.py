@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import re
+import urllib.parse
 from collections.abc import Mapping
 from hashlib import blake2b
 from typing import cast
@@ -35,7 +36,7 @@ IDENTITY_FIELDS = (
     'spatial_resolution',
     'version',
 )
-GENERAL_FIELDS = ('license', 'attribution', 'description', 'derived_from', 'doi')
+GENERAL_FIELDS = ('license', 'license_url', 'attribution', 'description', 'derived_from', 'doi')
 
 # Identity fields for which None is a legitimate value (not "unset").
 NULLABLE_IDENTITY_FIELDS = frozenset({'product_code', 'frequency_interval', 'spatial_resolution'})
@@ -215,6 +216,48 @@ def validate_doi(value):
     return v
 
 
+_LICENSE_URL_MAX = 2048
+
+
+def validate_license_url(value):
+    """A plain http(s) URL for a custom licence's terms: no userinfo, whitespace or control characters."""
+    if value is None:
+        return None
+    v = _require_str('license_url', value)
+    if len(v) > _LICENSE_URL_MAX or any(ord(c) <= 0x20 or ord(c) == 0x7F for c in v):  # noqa: PLR2004
+        msg = f'license_url must be at most {_LICENSE_URL_MAX} characters, with no whitespace or control characters.'
+        raise ValidationError(msg)
+    try:
+        parsed = urllib.parse.urlsplit(v)
+    except ValueError as err:
+        msg = f'license_url is not a URL ({err}); got {value!r}.'
+        raise ValidationError(msg) from err
+    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+        msg = f'license_url must be a plain http(s) URL; got {value!r}.'
+        raise ValidationError(msg)
+    if parsed.username is not None or parsed.password is not None:
+        msg = f'license_url must not carry userinfo (user:pass@); got {value!r}.'
+        raise ValidationError(msg)
+    return v
+
+
+def _check_license_ref_grammar(value):
+    """Refuse a non-string licence, and one that starts like a custom licence reference but is not one.
+
+    Both are grammar, which never drifts, so they hold for stored values too.
+    """
+    if value is not None and not isinstance(value, str):
+        msg = f'license must be a str, not {type(value).__name__}.'
+        raise ValidationError(msg)
+    if isinstance(value, str) and value[: len(vocabularies.LICENSE_REF_PREFIX)].lower() == 'licenseref-':
+        if not vocabularies.is_license_ref(value):
+            msg = (
+                f'a custom licence must be {vocabularies.LICENSE_REF_PREFIX}<letters, digits, "-" or ".">, with the '
+                f'prefix spelled exactly so (SPDX); got {value!r}.'
+            )
+            raise ValidationError(msg)
+
+
 def _validate_text(field: str, value):
     if value is None:
         return None
@@ -374,11 +417,30 @@ class Metadata:
         lambda self, v: self._set_cv('aggregation_statistic', v),
         doc='CF cell_methods statistical subset value.',
     )
-    license = property(
-        lambda self: self._values['license'],
-        lambda self, v: self._set_cv('license', v),
-        doc='License CV value (canonical case preserved, e.g. CC-BY-4.0).',
-    )
+
+    @property
+    def license(self):
+        """A curated licence (canonical case, e.g. ``CC-BY-4.0``) or a custom ``LicenseRef-<idstring>``."""
+        return self._values['license']
+
+    @license.setter  # noqa: A003 - the field's own name
+    def license(self, value):
+        if isinstance(value, str):
+            value = value.strip()
+            _check_license_ref_grammar(value)
+            if vocabularies.is_license_ref(value):
+                self._values['license'] = value
+                return
+        self._set_cv('license', value)
+
+    @property
+    def license_url(self):
+        """The URL of a custom licence's terms; required with a ``LicenseRef-``, refused with a curated licence."""
+        return self._values['license_url']
+
+    @license_url.setter
+    def license_url(self, value):
+        self._values['license_url'] = validate_license_url(value)
 
     @property
     def frequency_interval(self):
@@ -499,7 +561,21 @@ class Metadata:
         """Identity fields still unset (nullable ones excepted) plus missing required General fields."""
         missing = [f for f in IDENTITY_FIELDS if self._values[f] is None and f not in NULLABLE_IDENTITY_FIELDS]
         missing += [f for f in ('license', 'attribution') if self._values[f] is None]
+        if vocabularies.is_license_ref(self._values['license']) and self._values['license_url'] is None:
+            missing.append('license_url')
         return missing
+
+    def _check_license_url(self):
+        """Refuse ``license_url`` beside a curated licence: the vocabulary holds that licence's URL.
+
+        Syntactic, so it holds whatever ``validate_cv`` was and never drifts with the vocabulary.
+        """
+        if self._values['license_url'] is not None and not vocabularies.is_license_ref(self._values['license']):
+            msg = (
+                f'license_url is only for a custom {vocabularies.LICENSE_REF_PREFIX}... licence; the vocabulary holds '
+                f'the URL of {self._values["license"]!r}. Remove it (envlib.set_license does).'
+            )
+            raise ValidationError(msg)
 
     def _identity_values(self) -> dict:
         values = {f: self._values[f] for f in IDENTITY_FIELDS}
@@ -538,6 +614,7 @@ class Metadata:
         if missing:
             msg = f'Metadata incomplete; missing fields: {missing}.'
             raise ValidationError(msg)
+        self._check_license_url()
         out = {ATTR_PREFIX + f: v for f, v in self._identity_values().items()}
         for f in GENERAL_FIELDS:
             value = self._values[f]
@@ -571,6 +648,8 @@ class Metadata:
                 continue
             value = attrs[key]
             if not validate_cv and field in _CV_FIELDS:
+                if field == 'license':
+                    _check_license_ref_grammar(value)
                 meta._values[field] = value
             else:
                 setattr(meta, field, value)
