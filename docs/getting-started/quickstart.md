@@ -9,11 +9,11 @@ Most users start here: you want data someone else already published. The zero-co
 ```python
 >>> import envlib
 >>> cat = envlib.Catalogue()         # the public envlib catalogue
->>> # What does it contain? (the public commons in November 2026; it grows)
+>>> # What does it contain? (the public commons in December 2026; it grows)
 >>> cat.variables                    # doctest: +ELLIPSIS
 ['altitude', 'barometric_pressure', ..., 'temperature', ..., 'wind_speed']
->>> cat.owners
-['ecan', 'esa', 'uc']
+>>> cat.owners                       # doctest: +ELLIPSIS
+[...'ecan', ...'esa', ...'fenz', ...'gdc', ...'uc'...]
 >>> cat.features
 ['atmosphere', 'land', 'ocean', 'soil', 'waterway']
 ```

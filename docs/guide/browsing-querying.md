@@ -35,15 +35,15 @@ The catalogue snapshots all entries at construction. After new registrations lan
 
 ## Browsing: what's in here?
 
-The plural properties answer "what does this catalogue actually contain" — one per identity field, plus `licenses` and `dataset_types`. The values shown are the public commons' in November 2026; the lists grow as datasets are added:
+The plural properties answer "what does this catalogue actually contain" — one per identity field, plus `licenses` and `dataset_types`. The values shown are the public commons' in December 2026; the lists grow as datasets are added, so the owners line checks that these owners are among them (each `...` stands for any owners that join later):
 
 <!-- skip: start if(not docs_live, reason="reads the live public commons") -->
 
 ```python
 >>> cat.variables            # doctest: +ELLIPSIS
 ['altitude', 'barometric_pressure', 'evapotranspiration', ..., 'wind_speed']
->>> cat.owners
-['ecan', 'esa', 'uc']
+>>> cat.owners               # doctest: +ELLIPSIS
+[...'ecan', ...'esa', ...'fenz', ...'gdc', ...'uc'...]
 >>> cat.features
 ['atmosphere', 'land', 'ocean', 'soil', 'waterway']
 >>> cat.product_codes
@@ -55,8 +55,8 @@ The plural properties answer "what does this catalogue actually contain" — one
 They all wrap `cat.distinct(field, counts=False)`, which additionally gives you counts (including how many entries *lack* an optional field):
 
 ```python
->>> cat.distinct('product_code', counts=True)
-{'cci-sst-l4-v3-nz': 1, 'wrf-3km-nz': 12, None: 5}
+>>> cat.distinct('product_code', counts=True)    # doctest: +ELLIPSIS
+{'cci-sst-l4-v3-nz': 1, 'wrf-3km-nz': 12, None: ...}
 ```
 
 This is a different question from what's *valid* — for that, see the [vocabularies module](vocabularies.md). For the free-form fields (`owner`, `product_code`, `version`), browsing the catalogue is the *only* way to discover values.

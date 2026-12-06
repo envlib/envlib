@@ -52,8 +52,10 @@ how many examples each covers) differ from
 
 Writing examples:
 - Show values as `>>>` doctests with the real output (run it). No global ELLIPSIS/NUMBER; opt in per example
-  (`# doctest: +ELLIPSIS`) only for genuinely elided output. Lines meant to raise are `>>>` examples with the
-  `Traceback` and the qualified exception.
+  (`# doctest: +ELLIPSIS`) only for genuinely elided output. A live-commons value that grows as datasets join (the
+  owners, a count) is shown as a subset with ELLIPSIS, e.g. `[...'ecan', ...'uc'...]`, so a new owner does not
+  turn the live docs job red (Mike, 2026-12-06). Lines meant to raise are `>>>` examples with the `Traceback` and
+  the qualified exception.
 - Make each page runnable top to bottom: define every name the page uses, give creation examples their own file
   names, and close every dataset (including what `combine`/`merge_into` return).
 - Fix visibly what a reader would also trip on. Use a hidden `<!-- invisible-code-block: python ... -->` (column 0)

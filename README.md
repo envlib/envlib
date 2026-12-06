@@ -42,11 +42,11 @@ pip install envlib
 ```python
 >>> import envlib
 >>> cat = envlib.Catalogue()    # the public envlib catalogue: zero config, no credentials
->>> # What's in it? (the public commons in November 2026; it grows)
+>>> # What's in it? (the public commons in December 2026; it grows)
 >>> cat.variables               # doctest: +ELLIPSIS
 ['altitude', 'barometric_pressure', ..., 'temperature', ..., 'wind_speed']
->>> cat.owners
-['ecan', 'esa', 'uc']
+>>> cat.owners                  # doctest: +ELLIPSIS
+[...'ecan', ...'esa', ...'fenz', ...'gdc', ...'uc'...]
 >>> # Find the latest version of each matching dataset
 >>> results = cat.query(
 ...     variable='temperature',
