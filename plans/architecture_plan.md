@@ -336,7 +336,8 @@ This means a dataset created in 2026 with `method='total_count'` (valid at that 
   and its envlib extensions stay as above. Each entry gains an `open` flag, and closed licences are admitted as
   curated entries or as a custom `LicenseRef-<idstring>` (SPDX's grammar) with a URL for its terms in
   `license_url`. The open-licence check moves to the boundary of any catalogue that declares itself open-only, as
-  the commons does (`plans/licence-plan-1.md`). Tracked in `OPEN_WORK.md` as "The software for any licence, the commons open-only".
+  the commons does (`plans/licence-plan-1.md`; the closed `OPEN_WORK.md` item "The software for any licence, the
+  commons open-only").
 
 **processing_level** (envlib-defined):
 
@@ -526,8 +527,9 @@ cat.deregister(
     Definition, commercial use included, so CC-BY-NC-4.0 and CC-BY-NC-SA-4.0 are no longer accepted (no live
     dataset uses them). Mike: "the envlib trust should be strict with their open license, but allow the software
     to not restrict the license. and that will hopefully encourage data owners to use the more open license as
-    well." Datasets under other licences go in catalogues of their own. Tracked in `OPEN_WORK.md` as "The software
-    for any licence, the commons open-only".
+    well." Datasets under other licences go in catalogues of their own. The commons has declared it since
+    2026-11-30 (`Catalogue.set_policy`; the closed `OPEN_WORK.md` item "The software for any licence, the commons
+    open-only").
 - **Hosting**: the public RCG is hosted on public-HTTPS-accessible S3-compatible object storage (planned on Backblaze), configured so that `S3Connection(db_url=...)` works read-only without AWS credentials. **The RCG is a catalogue index only, not a data mirror** — individual dataset cfdb files are hosted by their respective data owners (e.g., ECMWF for ERA5, NIWA for river flow). Registering a dataset in the public RCG implies the owner has made the underlying cfdb file publicly HTTPS-accessible at the URL captured in `data_url`.
 
 **RCG keying and entry contents (DONE — ebooklet 0.9.0, released 2026-07-02)**: envlib keys RCG entries directly by `dataset_version_id`, not by the cfdb's internal UUID. This makes uniqueness enforcement a property of the storage layer (can't have two entries with the same `dataset_version_id` key), enables direct lookup (`rcg[dataset_version_id]`) instead of scan-and-filter, and makes S3 object keys human-identifiable. The pinned **entry schema v1** (never-change surface):

@@ -8,18 +8,27 @@ _Status 2026-11-30 (checked on PyPI):
   ebooklet 0.13.1 the same day, with the incarnation token from "EDR plan 2: the worker service and MongoDB on
   the swarm"; ebooklet 0.13.2 on 2026-11-25, with `MongoStore(http_session=)` from "EDR plan 3: the API core
   and station data"; cfdb 0.12.1 on 2026-11-27, with the netCDF export fixes of the closed item "[cfdb] ts_ortho
-  → netCDF export crashes on the geometry coord"), envlib 0.1.9 (2026-11-26, with the public catalogue matching
-  of "EDR plan 5: catalogue discovery") and envlib-ingest-base 0.9.0 (2026-11-29, with the Hilltop module of
-  "Plan 1" in `envlib-ingest-base/OPEN_WORK.md`).
+  → netCDF export crashes on the geometry coord"), envlib 0.2.0 (2026-11-30, with the licence policy of the closed
+  item "The software for any licence, the commons open-only") and envlib-ingest-base 0.9.0 (2026-11-29, with the Hilltop module of
+  "Plan 1" in `envlib-ingest-base/OPEN_WORK.md`) and 0.10.0 (2026-12-01: the runner, quality codes and the Hilltop survey of
+  "Plan 2"; its base image runs envlib 0.2.0) and 0.11.0 (2026-12-02: the FENZ adapter, the runner's reach clamp
+  and last-reading rule, the operator and station-ref guards, and the as-given backfill; it needs envlib >= 0.2.0) and
+  0.11.1 (2026-12-02: the unit offset, the 00:00 UTC lone-reading rule, the 404-only seam fallback with retries, and a
+  required backfill `--end`) and 0.11.2 (2026-12-03: a pinned catalogue other than the commons, `runner.publisher`, a
+  `preflight` hook, the stored-id and re-point refusals, and a rain mask over several series) and 0.11.3 (2026-12-04:
+  `fenz.FenzArchiveAdapter`, a reader of FENZ's own 2021 archive). FENZ's 11 datasets are live in the commons (owner
+  `fenz`, 2026-12-02; history from 1996 since 2026-12-04); ESNZ's and MetService's 18 are live in the restricted catalogue
+  (`envlib-restricted/catalogue`, non-open licences, read by URL; 2026-12-02).
 - **Live datasets:** every one is on ebooklet storage format 3.
 - **Locks:** cfdb, envlib, envlib-api, `envlib-ingest-base` and `-ecan-env` are on ebooklet 0.13.2 and cfdb
-  0.12.1, and the last three on envlib 0.1.9, all committed (`-ecan-env` at `e4ee860`, with envlib-ingest-base
-  0.9.0). Its image `envlib-ingest-ecan-env-raw:0.12` runs that stack (deployed 2026-11-30). `-esa-sst`, `-wrf-3k`
+  0.12.1; envlib-api and `envlib-ingest-base` are on envlib 0.2.0 (the toolkit since 0.11.0, which requires it), and `-ecan-env`
+  on envlib 0.1.9, all committed (`-ecan-env` at `e4ee860`, with envlib-ingest-base 0.9.0). Its image `envlib-ingest-ecan-env-raw:0.12` runs that stack (deployed 2026-11-30). `envlib-ingest-gdc` is locked to envlib-ingest-base 0.10.0 and envlib 0.2.0, and its image `envlib-ingest-gdc:0.1` (on base 0.10.0) runs in scratch from 2026-12-01. `-esa-sst`, `-wrf-3k`
   and `flow-forecast-app-envlib` are still on ebooklet 0.13.0, cfdb 0.11.0 and envlib 0.1.8, with uncommitted lock
   changes of their own. The rest is the item "Refresh locks to booklet 0.12.11 and ebooklet 0.11.2".
 - **The EDR API is public** at `https://api.envlib.xyz`, behind a Cloudflare Tunnel, with its docs at `/docs/`
-  (envlib-api 0.7.0 on PyPI, deployed 2026-11-29 on the swarm stack `envlib-api`, repo `envlib/envlib-api`).
-  0.7.0 adds `step` (EDR plan 8) and the docs batch. Plans 1–8 and the umbrella item are closed
+  (envlib-api 0.8.0 on PyPI, deployed 2026-11-30 on the swarm stack `envlib-api`, repo `envlib/envlib-api`).
+  0.8.0 serves open licences only, and the commons declares itself open-only (2026-11-30). Plans 1–8 and the
+  umbrella item are closed
   (`OPEN_WORK_DONE.md`). Its open work is the `### EDR API (new service)` group._
 
 ## Verification debts
@@ -164,8 +173,9 @@ The live rollout of the released stack is tracked in the ingestion file (below).
       "A second instance, for another catalogue");
     - the forecasts wait for "EDR forecasts (option C)";
     - private ones wait for private-bucket support in envlib-api, an item to add only when a real one needs it.
-  - **Many of them have licences that are not open** (Mike, 2026-11-29), so they need "The software for any
-    licence, the commons open-only" first.
+  - **Many of them have licences that are not open** (Mike, 2026-11-29). That is in place since envlib 0.2.0 and
+    envlib-api 0.8.0 (the closed item "The software for any licence, the commons open-only"): their instance sets
+    `[refresher] licenses = "any"`, and a custom licence is a `LicenseRef-` with a `license_url`.
   - **The second instance must not broadcast its datasets** (Mike: not listed with the commons, obscured rather than
     private). It needs a config switch that turns off the listing routes (`/collections`, `/catalogue`), so only a
     known `/collections/{id}` answers, plus no docs links and `X-Robots-Tag: noindex`. Where an app has a backend,
@@ -289,6 +299,19 @@ The live rollout of the released stack is tracked in the ingestion file (below).
       that band's groups well past the target (estimated ~50–110 MiB for 32 MiB groups on the WRF 3 km datasets).
       That affects read and upload size only. **Wanted (only if it matters):** move rewritten keys whose group
       would exceed the target into a new group.
+- [ ] **[ebooklet] Grouped appends re-upload the groups holding rewritten small keys** (added 2026-12-03, measured on
+  moto; accepted for now by Mike, who expects a fix to be a large task). A rewritten key keeps its group, and an update
+  re-uploads the whole group. A grouped forecast archive rewrites its `forecast_reference_time` coordinate chunk (in
+  the first group, written at creation) and its attributes (`__.attrs` carries `complete_inits`, in the group that
+  was the tail at the first push) on every run. So every run re-uploads two full groups on top of its new data:
+  138–141 MB per run against 69 MB per-key, for 84 chunks of ~1 MB with 32 MiB groups. The overhead is permanent and
+  roughly fixed per run (two to three groups, the tail top-up included). Uploads to B2 are free, so it costs upload
+  time, not money. It applies to new forecast remotes, which are grouped since the item "Drop `num_groups=None`, so
+  new forecast remotes are grouped"; the two IFS archives are per-key and unaffected. Other grouped datasets that
+  grow by appending (the WRF 3 km ones) should behave the same way, but that is inferred, not measured. Related to
+  "Rewritten groups grow past `group_bytes`" (the same keep-its-group rule). Evidence, scripts and raw output:
+  `~/git/ebooklet/planning/rewritten-keys-evidence/RESULTS.md`. **Revisit when** a grouped forecast dataset's push
+  time matters, or before the WRF 3 km appends are next planned.
 
 - [ ] **[ebooklet] Make `EVariableLengthValue.close()` match booklet's on a failed sync** (added 2026-11-10; Mike
   agreed with the direction and deferred it; raised by code review `booklet-reindex-code-2`, Sonnet). **Released
@@ -336,6 +359,17 @@ The live rollout of the released stack is tracked in the ingestion file (below).
 
 ### cfdb
 
+- [ ] **[cfdb] numpy-integer slice bounds are ignored silently: the whole axis comes back** (added 2026-12-03,
+  Mike; found during the FENZ archive assessment, envlib-ingest-base `planning/fenz.md`). On cfdb 0.12.1,
+  `v[:, np.int64(10):np.int64(20)].data` returns all 100 steps of a 100-step axis, where `v[:, 10:20]` returns 10;
+  a 1-D coordinate does the same. Bounds from `np.searchsorted` are `np.int64`, so a windowed read quietly reads
+  everything (a remote read downloads the whole axis) and the caller's arrays no longer line up with its window.
+  Cause (read, not yet tested): `cfdb/indexers.py` normalises bounds with `isinstance(start, int)` (lines ~180–188
+  and 236–242, and `isinstance(key, int)` for scalar keys at ~192), which is False for numpy integers, so each bound
+  is treated as `None`. Fix: accept any integer (`operator.index` / `numbers.Integral`), and refuse other bound types
+  loudly rather than dropping them. **Close-check:** released, with tests that `np.int64`/`np.int32` bounds and
+  scalar keys select exactly what plain ints select, and that a float or string bound raises; the tests fail on
+  0.12.1.
 - [ ] **[cfdb] A `flag='n'` replacement over an existing remote may read the old remote's chunks and drop
   attrs keys** (added 2026-11-24; seen by both arms of code review `edr-mongo-code-1`, outside that
   change; not yet reproduced by me). Fable saw `cfdb.open_edataset(flag='n')` over an existing remote read
@@ -405,7 +439,7 @@ The live rollout of the released stack is tracked in the ingestion file (below).
 - [ ] **[cfdb] `create.coord.like()` without data rejects a datetime coordinate** (added 2026-10-07, found by the `group_bytes` benchmark; cfdb 0.10.0 and the 0.11 tree). `like('time', src['time'])` passes the source's int `step` (60) to `generic`. Without data, `utils.parse_coord_inputs` accepts any step for an integer dtype, but for every other dtype only a bool or an `np.floating`: a plain Python `int` or `float` raises "step must be a bool, int, or float", although both are documented as valid (`Coordinate.step` returns plain Python numbers, so `like()` without data fails for any non-integer coordinate with a step). With `copy_data=True` the data path is taken and it works. Workaround used: create the coordinate with its first values through `generic(..., data, step=...)`.
 - [ ] **[cfdb] `cfdb_summary_usage.md`'s chunk-sizing section is stale against the cfdb reference skill** (added 2026-10-06, same round). The repo copy still says "pre-compressed ~2 MB (and always > 1 MB)"; `~/.claude/skills/cfdb/SKILL.md` says ~10⁵–5·10⁵ elements per chunk and that the old > 1 MB rule was wrong (measured 2026-09-23, `benchmarks/RESULTS.md`). The two copies are meant to stay identical, and a review arm quoted the stale one. Sync the section (and diff the rest of the two files).
 - [ ] **[cfdb] `shuffle+lz4-1` (`lz4_shuffle`) was measured after review round `cfdb-compression-1`, so no arm has checked it** (added 2026-09-23; updated 2026-09-24). Now measured on all three benchmark datasets: d01 0.83x zstd-1, ECan streamflow 0.76x, and the raw-float32 gabriele ERA5 set 0.95x (run 2026-09-24, `benchmarks/compression/results/2026-09-22_gabriele_3km_era5/codec_bench_lz4.txt`). Mike, 2026-09-24: `lz4_shuffle` is still a good contender, but `zstd_shuffle` stays the default for now; that review is the input for revisiting it. Close-check: include it in the next review of `benchmarks/compression/`.
-- [ ] **[cfdb] Writing to a multi-dimensional variable fails once a NON-first coordinate has a nonzero origin** (added 2026-09-23, pre-existing in 0.9.7). E.g. dims `('time', 'y')` after `ds['y'].prepend(...)`: `v[:] = data` raises `cannot reshape array of size 240 into shape (12,25)` — the write path adds the origin shift to the shape of a non-first dim. Loud, not silent; reads are correct; prepending the FIRST dim works. Repro and matrix in cfdb `benchmarks/results/review-cfdb-shuffle-plan-1.md` (found while building fixtures); `cfdb/tests/fixtures/make_fixtures.py` orders its writes around it.
+- [ ] **[cfdb] Writing to a multi-dimensional variable fails once a NON-first coordinate has a nonzero origin** (added 2026-09-23, pre-existing in 0.9.7). E.g. dims `('time', 'y')` after `ds['y'].prepend(...)`: `v[:] = data` raises `cannot reshape array of size 240 into shape (12,25)` — the write path adds the origin shift to the shape of a non-first dim. Loud, not silent; reads are correct; prepending the FIRST dim works. Repro and matrix in cfdb `benchmarks/results/review-cfdb-shuffle-plan-1.md` (found while building fixtures); `cfdb/tests/fixtures/make_fixtures.py` orders its writes around it. **Seen again 2026-12-05 (cfdb 0.12.1), on the layout every runner backfill makes:** a ts_ortho `(point, time)` variable after the toolkit's prepend (time origin −1273): `v[:] = x` and `v.loc[:] = x` raise `cannot reshape array of size 50556 into shape (33,2805)`, while `v[:, :] = x` works. The toolkit's merge writes explicit 2-D slices, so GDC's backfill and the updates after it are unaffected (envlib-ingest-base `planning/hilltop-migration.md`, "Plan 2, step A5").
 - [ ] **[cfdb or envlib-ingest-base] Don't store chunks that are entirely missing values** (added 2026-09-23). In the public ECan streamflow dataset 271 of 1 072 stored chunks (25 %) hold only fill values (22 bytes each), most likely from writing whole station rows, including years before a station reported. On an ungrouped remote each costs a full GET: a quarter of the requests in a full read. Fix in ingest (skip all-missing chunks) or in cfdb `set()` (don't store an all-fill chunk, and DELETE an existing one rather than skip, or stale data survives). Needs a design decision. Evidence: cfdb `benchmarks/RESULTS.md`, "Station (ts_ortho) data".
 - [ ] **[cfdb] `DataVariableView.set()` pays ~20–40 µs per call before doing any work** (added 2026-09-23): `get_coord_origins` tests `hasattr(self, 'coords')`, and `coords` is a property that builds a coordinate object per dim (8 objects per `set()`). It doubles small-chunk write cost in the one-`set()`-per-chunk loop the cfdb skill recommends. Evidence: `benchmarks/results/review-cfdb-profile-1.md`, finding 3.
 - [ ] **[cfdb] Reads decode every chunk into freshly allocated buffers** (added 2026-09-23), which page-fault at multi-MB chunks under the default glibc allocator and cause most of the large-chunk read penalty. With a reused buffer a decode-like step stayed flat per element up to 2 M elements (fresh buffers: 2.3× slower); glibc allocator settings cut stored-shape reads 15–25 % here, leaving a ~1.2–1.5× penalty, mostly decompression. Evidence: cfdb `benchmarks/RESULTS.md`, "Per-chunk costs vs chunk size, real data", and `benchmarks/results/review-cfdb-profile-1.md`, finding 5.
@@ -416,74 +450,11 @@ The live rollout of the released stack is tracked in the ingestion file (below).
 
 ### cfdb-ingest and ifs-download
 
-- [ ] **[cfdb-ingest, ifs-download] Pass `group_bytes=None` instead of `num_groups=None`** (added 2026-10-07, from the write-order-groups round). `cfdb_ingest/forecast_archive.py:81` and `ifs_dl/archive.py:72` pass `num_groups=None` to `cfdb.open_edataset`, meaning per-key. ebooklet 0.11 keeps that meaning for one release (an explicit `num_groups=None` maps to `group_bytes=None`; an omitted one would now default to grouped), and 0.12 removes the argument. Switch both to `group_bytes=None` with their cfdb floor raised to 0.11.0 in the same commit, and update cfdb-ingest's `docs/guide/forecast-datasets.md:106`.
-- [ ] **[cfdb-ingest] Five WRF items MOVED 2026-10-09 to `~/git/wrf-repos/wrf-model-eval/OPEN_WORK.md`, Backlog → "cfdb-ingest and cfdb-vars"** (Mike: they affect WRF work; that file already held cfdb-ingest's other WRF items). They are: `WrfPlevIngest` `extend`, `extend` tests on region-dimensioned (WVT) variables, the 4.3–8.6 MB default chunks, the `only_variable` target option (wanted by every envlib producer, e.g. `envlib-ingest-wrf-3k`), and the CLI `--compression` help text. The `group_bytes=None` item above stays here because it belongs to the ebooklet 0.11 → 0.12 migration.
+- [ ] **[cfdb-ingest, ifs-download, ifs-feed] Drop `num_groups=None`, so new forecast remotes are grouped** (added 2026-10-07, from the write-order-groups round, as a switch to `group_bytes=None`; re-decided 2026-12-02). Mike's ruling (2026-12-02): every new dataset is grouped by default, and per-key must be a deliberate choice. **Code done 2026-12-02, not yet committed:** `cfdb_ingest/forecast_archive.py` and `ifs_dl/archive.py` pass no storage argument, each with a test that fails if either argument comes back, and both raise their cfdb and ebooklet floors to 0.11.0. An existing remote keeps its recorded mode, so the two IFS archives stay per-key (moto check, 2026-12-02: a fresh-attach push stayed format 2 with no warning, and a new remote came out format 3). The record is cfdb-ingest's `docs/guide/forecast-datasets.md`, "Remote storage". ebooklet still accepts `num_groups=None` in 0.13.2 (`ebooklet/main.py:1762`), so nothing breaks while this waits. **Close-check:** cfdb-ingest's next release is on PyPI (no release just for this, per Mike), `ifs-feed` is re-locked with `uv lock --upgrade-package cfdb-ingest`, and its suite passes.
+- [ ] **[cfdb-ingest] Five WRF items MOVED 2026-10-09 to `~/git/wrf-repos/wrf-model-eval/OPEN_WORK.md`, Backlog → "cfdb-ingest and cfdb-vars"** (Mike: they affect WRF work; that file already held cfdb-ingest's other WRF items). They are: `WrfPlevIngest` `extend`, `extend` tests on region-dimensioned (WVT) variables, the 4.3–8.6 MB default chunks, the `only_variable` target option (wanted by every envlib producer, e.g. `envlib-ingest-wrf-3k`), and the CLI `--compression` help text. The item "Drop `num_groups=None`, so new forecast remotes are grouped" stays here because it belongs to the ebooklet 0.11 → 0.12 migration.
 
 ### envlib
 
-- [ ] **[envlib + new service] The software for any licence, the commons open-only** (added 2026-11-29, Mike: "the
-  envlib trust is about serving out open-data. as long as the software can do that, then it should be fine").
-  - **The ruling:** envlib's standard and software describe and serve data under any licence. The commons accepts
-    only open licences, so the open-licence rule moves from the validator to the commons's boundary. No deed
-    change is needed (Mike, 2026-11-29).
-  - **Why it matters:** `license` is a general field, not an identity field, so a dataset published closed keeps
-    its `dataset_version_id` when its licence becomes open. It is then the same dataset, added to the commons
-    catalogue. Mike intends this for some of his own datasets, and an easy migration helps the trust.
-  - **Today** `envlib/vocabularies/license.json` holds open licences only, and `license` is required, so a closed
-    dataset fails `validate_dataset`.
-  - **The parts:**
-    - **the vocabulary** records openness per entry and admits closed licences, as decision 3 below says.
-      Attribution stays required;
-    - **publishing or registering to the commons catalogue** refuses a non-open licence. The check must run on
-      every commons registration, because `Catalogue.register` skips the vocabulary check for a dataset
-      registered before (`validate_cv=first_time`), and a migrating dataset was;
-    - **the public API** refuses to serve an entry that is not open, as a second check;
-    - **the migration path, documented:** change the licence (in the dataset's attrs and its own catalogue's
-      entry), then register it in the commons. `register` opens the member dataset for writing, so today it needs
-      the owner's write credentials as well as the trust's for the commons catalogue. Whether a migration of
-      an already-registered dataset can need only the trust's credentials is for the plan.
-  - **Decided (Mike, 2026-11-30):**
-    1. **"Open" means open including commercial use** (the Open Definition). CC-BY-NC-4.0 and CC-BY-NC-SA-4.0 are
-       therefore not open for the commons. No live dataset uses them: all 18 are CC-BY-4.0. This supersedes
-       `plans/architecture_plan.md`'s "no stricter sub-policy" for the public RCG (Mike: "the envlib trust should
-       be strict with their open license, but allow the software to not restrict the license").
-    2. **The commons catalogue declares its own policy** (open licences only) and envlib enforces it for whoever
-       writes there, rather than matching `PUBLIC_RCG_URL`. How an RCG can carry that record is for the plan.
-    3. **The licence vocabulary stays as first designed** (`plans/architecture_plan.md`, "license";
-       `license.json`'s header): a curated SPDX subset plus envlib extensions, added as real data owners need them,
-       with no upstream refresh. Only its open-access restriction goes. What is new:
-       - each curated entry gains `open: true/false`, set when the entry is added, judged against the Open
-         Definition (the Open Knowledge Foundation's list of conformant licences is the reference at curation time,
-         not a bundled dataset);
-       - a closed licence is either a curated entry like any other (an envlib extension for "by agreement" or
-         proprietary terms), or a custom `LicenseRef-<org>-<name>` (SPDX's own form for licences outside its list).
-         A custom one is not open and needs a URL for its terms, so an organisation outside the trust need not wait
-         for a curated entry.
-    4. **An owner can take a dataset out of the commons at any time, for any reason** (a licence released by
-       mistake, for example): it is deregistered, with its data optionally deleted (`deregister(delete_data=True)`).
-       A closed licence cannot stay in the commons. `deregister` needs the commons catalogue's write credentials,
-       which only the trust holds, so whether the trust acts on request or owners can delist their own entries is
-       for the plan or the trust's procedures.
-    5. **After a migration, the owner decides** whether the dataset also stays in their own catalogue. It may be in
-       both, with the same `dataset_version_id`.
-    6. **`Copernicus-1.0` is removed from the vocabulary** (Mike, 2026-11-30: "no one should be using the old
-       license now anyway"). ECMWF replaced the "Licence to Use Copernicus Products" with CC BY 4.0 on the CDS, ADS
-       and EWDS from 2 July 2025 (`forum.ecmwf.int`, topic 13464), so Copernicus data uses `CC-BY-4.0`.
-       - **Assessed against the Open Definition 2.1** (2026-11-30), the old licence's version 1.2 was open in
-         substance: any purpose, free, worldwide, perpetual, with attribution and notices. It failed only on
-         irrevocability, because clause 10 let ECMWF revise it at any time.
-       - **Safe to remove:** no live dataset uses it, and stored metadata is not re-validated against the
-         vocabulary.
-       - **Its uses are updated** in the build (the files are listed in the plan's Step 1). The "envlib
-         extensions" concept stays, for future non-SPDX licences.
-  - **Status (2026-11-30): built, not released.** Planned and reviewed in `plans/licence-plan-1.md` (review
-    synthesis beside it; remedies R1–R12 agreed). A migration needs only the commons's credentials
-    (`Catalogue.register_from`), and envlib-api filters at mirroring, per instance (`[refresher] licenses`). Code
-    reviews `envlib-licence-code-1` and `-code-2` done and their remedies applied (`plans/licence-code-*`).
-    Left: envlib 0.2.0 and envlib-api 0.8.0, setting the commons's policy, and the plan's Verification 2.
-  - **Close-check:** a closed-licence dataset validates and publishes to a catalogue of its own; the same dataset
-    is refused by the commons until its licence is open; after the change it registers in the commons with an
-    unchanged `dataset_version_id`; the public API refuses a planted non-open entry.
 - [ ] **[ebooklet + envlib] A credential-free object check for `register_from`** (added 2026-11-30, plan review
   `envlib-licence-plan-1`, both arms ran it). `Catalogue.register_from` registers a dataset with only the target
   catalogue's credentials, so it cannot run `fsck`, which lists the remote and needs write credentials. It relies on
@@ -492,7 +463,6 @@ The live rollout of the released stack is tracked in the ingestion file (below).
   ebooklet helper that HEADs every object the remote's manifest or index references, over `db_url`, called by
   `register_from`. **Close-check:** a source entry whose remote lacks one chunk object is refused by
   `register_from`.
-- [ ] **[envlib] ts_ortho bbox spans 350° across the antimeridian** (added 2026-11-24, plan review `edr-api-plan-3`, Fable; checked live). The two ECan QC streamflow collections (`814fd7…`, `6ca564…`) hold two Chatham Islands stations at lon −176.7. `_extract_state` takes the plain min/max of the station longitudes, so their catalogue `bbox` is `[-176.664, -44.95, 173.84, -42.11]`: almost the whole globe, instead of a box crossing the antimeridian (west > east, which the catalogue already allows for grids). The EDR API copies the `bbox` into each collection's extent, and `Catalogue.query(bbox=…)` matches these collections far too widely. **Fix:** for point datasets, choose the smaller of the two longitude spans (the plain one, or the one across ±180) and write west > east when it crosses. **Close-check:** both collections' `bbox` becomes about `[169.8, -44.95, -176.55, -42.11]` after a re-publish, and a `Catalogue.query(bbox=…)` over the Atlantic no longer matches them. **Status (2026-11-26):** the fix is released in envlib 0.1.9 ("EDR plan 5: catalogue discovery": the shortest arc of the stations reprojected to EPSG:4326, whatever the CRS). Recomputed from the live datasets, both boxes become `[169.76028, -44.95052, -176.55923, -42.10505]`, and the other three station boxes are unchanged (`envlib-api/planning/close-checks-catalogue-2026-11-25.md`). The re-publish waits on the ingestion item "Rebuild the ingest images on envlib 0.1.9, so the station bboxes that cross 180° are corrected", because the ECan images install envlib from PyPI.
 - [ ] **[envlib] Bundle the CF standard-name table v95** (added 2026-11-14). The bundled
       `envlib/vocabularies/standard_name.json` is v94; `vocabularies.refresh()` fetched v95 on 2026-11-14. Regenerate
       the bundled files with `refresh(_target_dir=...)` before the next release, and check the curated mappings

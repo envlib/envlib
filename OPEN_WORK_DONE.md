@@ -4,6 +4,83 @@ Completed items from `OPEN_WORK.md` (the stack-development track), moved here on
 
 ## Done (newest first)
 
+- [x] ~~**[envlib] ts_ortho bbox spans 350° across the antimeridian**~~ — **CLOSED 2026-11-30:** the fix is in envlib 0.1.9, and Mike re-registered both collections with it (`envlib-ingest-base/planning/reregister_qc_bbox.py`; no data push, `created_at` kept). Close-check passed on the live catalogue: both `bbox` are `[169.76028, -44.95052, -176.55923, -42.10505]`, a `Catalogue.query(bbox=[-40, -45, -20, -42])` over the Atlantic matches nothing, and boxes over the Chathams and over Canterbury still match both. The three raw ECan entries never held a station east of 174° E. (added 2026-11-24, plan review `edr-api-plan-3`, Fable; checked live). The two ECan QC streamflow collections (`814fd7…`, `6ca564…`) hold two Chatham Islands stations at lon −176.7. `_extract_state` takes the plain min/max of the station longitudes, so their catalogue `bbox` is `[-176.664, -44.95, 173.84, -42.11]`: almost the whole globe, instead of a box crossing the antimeridian (west > east, which the catalogue already allows for grids). The EDR API copies the `bbox` into each collection's extent, and `Catalogue.query(bbox=…)` matches these collections far too widely. **Fix:** for point datasets, choose the smaller of the two longitude spans (the plain one, or the one across ±180) and write west > east when it crosses. **Close-check:** both collections' `bbox` becomes about `[169.8, -44.95, -176.55, -42.11]` after a re-publish, and a `Catalogue.query(bbox=…)` over the Atlantic no longer matches them. **Status (2026-11-26):** the fix is released in envlib 0.1.9 ("EDR plan 5: catalogue discovery": the shortest arc of the stations reprojected to EPSG:4326, whatever the CRS). Recomputed from the live datasets, both boxes become `[169.76028, -44.95052, -176.55923, -42.10505]`, and the other three station boxes are unchanged (`envlib-api/planning/close-checks-catalogue-2026-11-25.md`). The re-publish waits on the ingestion item "Rebuild the ingest images on envlib 0.1.9, so the station bboxes that cross 180° are corrected", because the ECan images install envlib from PyPI.
+- [x] ~~**[envlib + new service] The software for any licence, the commons open-only**~~ — **CLOSED 2026-11-30.**
+  Planned in `plans/licence-plan-1.md` (plan review `envlib-licence-plan-1`, Sonnet 5.5 and Fable 5.2), code-reviewed
+  in rounds `envlib-licence-code-1` (both) and `-code-2` (Fable, narrow), released in envlib 0.2.0 and envlib-api
+  0.8.0 (both 2026-11-30), envlib-api deployed the same day, and the commons declared open-only by Mike
+  (`plans/licence/set_commons_policy.py`). Live, after that: the policy reads `{'licenses': 'open'}` over the public
+  URL; a closed scratch publish to the commons's public URL was refused with the policy message, pushing nothing;
+  the commons still lists 18 entries, all `CC-BY-4.0`; the refresher logged and alerted the policy change and lists
+  18 with nothing refused; the API serves 18 collections. The rest of the close-check (a closed dataset moving into
+  an open-only catalogue with its id; a planted non-open entry refused by the API) is the hermetic tests'. Follow-ups,
+  each its own item: "A credential-free object check for `register_from`", and envlib-trust's "The delisting
+  procedure: channel and response time".
+
+  **[envlib + new service] The software for any licence, the commons open-only** (added 2026-11-29, Mike: "the
+  envlib trust is about serving out open-data. as long as the software can do that, then it should be fine").
+  - **The ruling:** envlib's standard and software describe and serve data under any licence. The commons accepts
+    only open licences, so the open-licence rule moves from the validator to the commons's boundary. No deed
+    change is needed (Mike, 2026-11-29).
+  - **Why it matters:** `license` is a general field, not an identity field, so a dataset published closed keeps
+    its `dataset_version_id` when its licence becomes open. It is then the same dataset, added to the commons
+    catalogue. Mike intends this for some of his own datasets, and an easy migration helps the trust.
+  - **Today** `envlib/vocabularies/license.json` holds open licences only, and `license` is required, so a closed
+    dataset fails `validate_dataset`.
+  - **The parts:**
+    - **the vocabulary** records openness per entry and admits closed licences, as decision 3 below says.
+      Attribution stays required;
+    - **publishing or registering to the commons catalogue** refuses a non-open licence. The check must run on
+      every commons registration, because `Catalogue.register` skips the vocabulary check for a dataset
+      registered before (`validate_cv=first_time`), and a migrating dataset was;
+    - **the public API** refuses to serve an entry that is not open, as a second check;
+    - **the migration path, documented:** change the licence (in the dataset's attrs and its own catalogue's
+      entry), then register it in the commons. `register` opens the member dataset for writing, so today it needs
+      the owner's write credentials as well as the trust's for the commons catalogue. Whether a migration of
+      an already-registered dataset can need only the trust's credentials is for the plan.
+  - **Decided (Mike, 2026-11-30):**
+    1. **"Open" means open including commercial use** (the Open Definition). CC-BY-NC-4.0 and CC-BY-NC-SA-4.0 are
+       therefore not open for the commons. No live dataset uses them: all 18 are CC-BY-4.0. This supersedes
+       `plans/architecture_plan.md`'s "no stricter sub-policy" for the public RCG (Mike: "the envlib trust should
+       be strict with their open license, but allow the software to not restrict the license").
+    2. **The commons catalogue declares its own policy** (open licences only) and envlib enforces it for whoever
+       writes there, rather than matching `PUBLIC_RCG_URL`. How an RCG can carry that record is for the plan.
+    3. **The licence vocabulary stays as first designed** (`plans/architecture_plan.md`, "license";
+       `license.json`'s header): a curated SPDX subset plus envlib extensions, added as real data owners need them,
+       with no upstream refresh. Only its open-access restriction goes. What is new:
+       - each curated entry gains `open: true/false`, set when the entry is added, judged against the Open
+         Definition (the Open Knowledge Foundation's list of conformant licences is the reference at curation time,
+         not a bundled dataset);
+       - a closed licence is either a curated entry like any other (an envlib extension for "by agreement" or
+         proprietary terms), or a custom `LicenseRef-<org>-<name>` (SPDX's own form for licences outside its list).
+         A custom one is not open and needs a URL for its terms, so an organisation outside the trust need not wait
+         for a curated entry.
+    4. **An owner can take a dataset out of the commons at any time, for any reason** (a licence released by
+       mistake, for example): it is deregistered, with its data optionally deleted (`deregister(delete_data=True)`).
+       A closed licence cannot stay in the commons. `deregister` needs the commons catalogue's write credentials,
+       which only the trust holds, so whether the trust acts on request or owners can delist their own entries is
+       for the plan or the trust's procedures.
+    5. **After a migration, the owner decides** whether the dataset also stays in their own catalogue. It may be in
+       both, with the same `dataset_version_id`.
+    6. **`Copernicus-1.0` is removed from the vocabulary** (Mike, 2026-11-30: "no one should be using the old
+       license now anyway"). ECMWF replaced the "Licence to Use Copernicus Products" with CC BY 4.0 on the CDS, ADS
+       and EWDS from 2 July 2025 (`forum.ecmwf.int`, topic 13464), so Copernicus data uses `CC-BY-4.0`.
+       - **Assessed against the Open Definition 2.1** (2026-11-30), the old licence's version 1.2 was open in
+         substance: any purpose, free, worldwide, perpetual, with attribution and notices. It failed only on
+         irrevocability, because clause 10 let ECMWF revise it at any time.
+       - **Safe to remove:** no live dataset uses it, and stored metadata is not re-validated against the
+         vocabulary.
+       - **Its uses are updated** in the build (the files are listed in the plan's Step 1). The "envlib
+         extensions" concept stays, for future non-SPDX licences.
+  - **Status (2026-11-30): built, not released.** Planned and reviewed in `plans/licence-plan-1.md` (review
+    synthesis beside it; remedies R1–R12 agreed). A migration needs only the commons's credentials
+    (`Catalogue.register_from`), and envlib-api filters at mirroring, per instance (`[refresher] licenses`). Code
+    reviews `envlib-licence-code-1` and `-code-2` done and their remedies applied (`plans/licence-code-*`).
+    Left: envlib 0.2.0 and envlib-api 0.8.0, setting the commons's policy, and the plan's Verification 2.
+  - **Close-check:** a closed-licence dataset validates and publishes to a catalogue of its own; the same dataset
+    is refused by the commons until its licence is open; after the change it registers in the commons with an
+    unchanged `dataset_version_id`; the public API refuses a planted non-open entry.
+
 - [x] ~~**[new service] `step`: sample an interval at a regular cadence**~~ — **CLOSED 2026-11-29.** Built as EDR plan 8 (`envlib-api/planning/edr-api-plan-8.md`; plan review `edr-api-plan-8` and code review
   `edr-api-code-8`, each with Fable 5.2 and Sonnet 5.5), released in envlib-api 0.7.0 (PyPI 2026-11-28) and deployed
   2026-11-29. After the deploy, through Cloudflare: one day of the 15-minute ECan streamflow with `PT1H` gave 24 steps,
@@ -355,6 +432,26 @@ Next: Mike pushes `dev` (CI with the MongoDB service, on 3.10–3.12) and releas
 - [x] ~~**[ebooklet] Review + release 0.8.4**~~ — **DONE 2026-07-02**: push-integrity fixes implemented, Gemini-reviewed (2 review findings fixed, 2 deferred to design items — one remains in Backlog (clock-skew), 1 disputed, 1 mitigated), 8 regressions green, committed (`1e6f57d`) and released to PyPI (0.8.4 confirmed live). Conda status unverified (no `meta.yaml` found under `ebooklet/conda/`).
 
 ## History: superseded status headers
+
+_Status 2026-11-30 (checked on PyPI; replaced later on 2026-11-30):
+- **The released stack:** booklet 0.12.11, s3func 0.10.0, ebooklet 0.13.2 and cfdb 0.12.1 (ebooklet 0.13.0 and
+  cfdb 0.12.0 released 2026-11-24, carrying the MongoDB read path of "EDR plan 1: the MongoDB read path";
+  ebooklet 0.13.1 the same day, with the incarnation token from "EDR plan 2: the worker service and MongoDB on
+  the swarm"; ebooklet 0.13.2 on 2026-11-25, with `MongoStore(http_session=)` from "EDR plan 3: the API core
+  and station data"; cfdb 0.12.1 on 2026-11-27, with the netCDF export fixes of the closed item "[cfdb] ts_ortho
+  → netCDF export crashes on the geometry coord"), envlib 0.1.9 (2026-11-26, with the public catalogue matching
+  of "EDR plan 5: catalogue discovery") and envlib-ingest-base 0.9.0 (2026-11-29, with the Hilltop module of
+  "Plan 1" in `envlib-ingest-base/OPEN_WORK.md`).
+- **Live datasets:** every one is on ebooklet storage format 3.
+- **Locks:** cfdb, envlib, envlib-api, `envlib-ingest-base` and `-ecan-env` are on ebooklet 0.13.2 and cfdb
+  0.12.1, and the last three on envlib 0.1.9, all committed (`-ecan-env` at `e4ee860`, with envlib-ingest-base
+  0.9.0). Its image `envlib-ingest-ecan-env-raw:0.12` runs that stack (deployed 2026-11-30). `-esa-sst`, `-wrf-3k`
+  and `flow-forecast-app-envlib` are still on ebooklet 0.13.0, cfdb 0.11.0 and envlib 0.1.8, with uncommitted lock
+  changes of their own. The rest is the item "Refresh locks to booklet 0.12.11 and ebooklet 0.11.2".
+- **The EDR API is public** at `https://api.envlib.xyz`, behind a Cloudflare Tunnel, with its docs at `/docs/`
+  (envlib-api 0.7.0 on PyPI, deployed 2026-11-29 on the swarm stack `envlib-api`, repo `envlib/envlib-api`).
+  0.7.0 adds `step` (EDR plan 8) and the docs batch. Plans 1–8 and the umbrella item are closed
+  (`OPEN_WORK_DONE.md`). Its open work is the `### EDR API (new service)` group._
 
 _Status 2026-11-29 (checked on PyPI; replaced 2026-11-30):
 - **The released stack:** booklet 0.12.11, s3func 0.10.0, ebooklet 0.13.2 and cfdb 0.12.1 (ebooklet 0.13.0 and

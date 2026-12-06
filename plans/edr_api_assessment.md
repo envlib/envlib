@@ -548,8 +548,9 @@ titles, extents, `measurementType`, `envlib:time` and `step`'s interval all come
   by adding more missing cases rather than simply bypassing it when something doesn't immediately fit").
 - **Forecasts** stay on the design above ("Forecasts: later, but designed for now").
 - **Their licences may be closed** (Mike, 2026-11-30): the software takes any licence and only the commons is
-  open-only. The public API then refuses a non-open entry. Tracked as the `OPEN_WORK.md` item "The software for
-  any licence, the commons open-only".
+  open-only. The public API then refuses a non-open entry. Built and released 2026-11-30 (envlib 0.2.0, envlib-api
+  0.8.0; the closed `OPEN_WORK.md` item "The software for any licence, the commons open-only"): a second instance
+  sets `[refresher] licenses = "any"`.
 
 ### Core
 
