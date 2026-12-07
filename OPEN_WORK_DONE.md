@@ -4,6 +4,33 @@ Completed items from `OPEN_WORK.md` (the stack-development track), moved here on
 
 ## Done (newest first)
 
+- [x] ~~**[cfdb] numpy-integer slice bounds are ignored silently: the whole axis comes back**~~ — **CLOSED
+  2026-12-08: released in cfdb 0.12.2** (on PyPI 2026-12-08; its wheel's `cfdb/` is identical to the reviewed tree).
+  One converter, `_as_index` in `cfdb/indexers.py`, turns any integer type into a plain `int` and raises `TypeError`
+  for anything else, booleans included. It runs where user keys enter and in `slice_slice`, which every positional
+  path reaches. A step other than 1 raises `NotImplementedError` (`.loc` and `select_loc` included), and the xarray
+  backend now applies steps and drops an integer key's axis itself. Plan review `cfdb-npint-plan-1` (Fable, Sonnet)
+  and code review `cfdb-npint-code-1` (Fable), recorded in cfdb `benchmarks/results/review-cfdb-npint-*.md`; the
+  plan is cfdb `plans/numpy-int-bounds-plan-2026-12-08.md`. 27 of 27 mutants killed; every timing within 0.12.1's
+  own noise (cfdb `benchmarks/results/npint-2026-12-08/RESULTS.md`). The close-check passed: the new tests in
+  `cfdb/tests/test_indexing_semantics.py` compare `np.int64`, `np.int32`, `np.uint16` and 0-d bounds and scalar keys
+  with plain ints, and require float, string and boolean bounds to raise; they fail on 0.12.1. Follow-ups, open:
+  "[cfdb] `get_chunk` on a view ignores the view's offset" and "[cfdb] A numpy-integer groupby chunk override skips
+  the mixed-period guard". (added 2026-12-03,
+  Mike; found during the FENZ archive assessment, envlib-ingest-base `planning/fenz.md`). On cfdb 0.12.1,
+  `v[:, np.int64(10):np.int64(20)].data` returns all 100 steps of a 100-step axis, where `v[:, 10:20]` returns 10;
+  a 1-D coordinate does the same. Bounds from `np.searchsorted` are `np.int64`, so a windowed read quietly reads
+  everything (a remote read downloads the whole axis) and the caller's arrays no longer line up with its window.
+  First seen 2026-11-10 in `wrf-model-eval` on cfdb 0.11.0: `v[np.int64(5000):np.int64(5120), :]` on an
+  `(8760, 1300)` variable returned `(8760, 1300)`, where Python ints return `(120, 1300)`. Indices from
+  `np.flatnonzero`, `np.searchsorted` or `argmax` are all numpy integers, so this is easy to hit, and nothing warns.
+  Cause (read, not yet tested): `cfdb/indexers.py` normalises bounds with `isinstance(start, int)` (lines ~180–188
+  and 236–242, and `isinstance(key, int)` for scalar keys at ~192), which is False for numpy integers, so each bound
+  is treated as `None`. Fix: accept any integer (`operator.index` / `numbers.Integral`), and refuse other bound types
+  loudly rather than dropping them. **Close-check:** released, with tests that `np.int64`/`np.int32` bounds and
+  scalar keys select exactly what plain ints select (identical shapes and values), and that a float or string bound
+  raises; the tests fail on 0.12.1. Caller-side workaround meanwhile: `int(...)` the bounds.
+
 - [x] ~~**[new service] Deploy a second envlib-api for the restricted catalogue, behind Cloudflare Access**~~ —
   **CLOSED 2026-12-08: every close-check passed.** Mike deployed the stack `envlib-restricted-api` from envlib-api
   commit `8b576a1` with the README's steps R1–R9. He confirmed that R6 showed production's service versions and
@@ -474,6 +501,40 @@ Next: Mike pushes `dev` (CI with the MongoDB service, on 3.10–3.12) and releas
 - [x] ~~**[ebooklet] Review + release 0.8.4**~~ — **DONE 2026-07-02**: push-integrity fixes implemented, Gemini-reviewed (2 review findings fixed, 2 deferred to design items — one remains in Backlog (clock-skew), 1 disputed, 1 mitigated), 8 regressions green, committed (`1e6f57d`) and released to PyPI (0.8.4 confirmed live). Conda status unverified (no `meta.yaml` found under `ebooklet/conda/`).
 
 ## History: superseded status headers
+
+_Status 2026-12-08 (checked on PyPI; replaced later on 2026-12-08, after cfdb 0.12.2):
+- **The released stack:** booklet 0.12.11, s3func 0.11.0, ebooklet 0.13.2, cfdb 0.12.1, envlib 0.3.0 and
+  envlib-ingest-base 0.11.3. New on 2026-12-07: s3func 0.11.0 (a lock ticket stored as two versions is removed
+  completely, and `settle_delay` below 1.0 is refused) and envlib 0.3.0 (a re-pointed catalogue entry is refused
+  unless `repoint=True`, and a retraction deletes under the dataset's write lock). Both were plan-reviewed
+  (`lock-fixes-plan-1`, Fable + Sonnet) and code-reviewed (`lock-fixes-code-1`, Sonnet); record
+  `envlib-ingest-base/planning/lock-fixes-2026-12.md`. What each earlier release carried is in the superseded
+  headers and each package's changelog.
+- **Live datasets:** every one is on ebooklet storage format 3. FENZ's 11 datasets are live in the commons (owner
+  `fenz`, history from 1996), GDC's 6 since 2026-12-05, and ESNZ's and MetService's 18 in the restricted catalogue
+  (`envlib-restricted/catalogue`, non-open licences, read by URL, and served by the restricted API below).
+- **Locks (refreshed 2026-12-07):** every repo that pins the stack is on booklet 0.12.11 and s3func 0.11.0, and on
+  envlib 0.3.0 where it pins envlib. cfdb, envlib, envlib-api, `envlib-ingest-base`, `-ecan-env`, `-gdc`, `-fenz`
+  and `-fenz-restricted` are on ebooklet 0.13.2 and cfdb 0.12.1; `-esa-sst`, `-wrf-3k` and
+  `flow-forecast-app-envlib` are still on ebooklet 0.13.0 and cfdb 0.11.0 (the item "Refresh locks to booklet
+  0.12.11 and ebooklet 0.11.2"). Committed in envlib, envlib-api, `envlib-ingest-base` and `-ecan-env`; still
+  uncommitted in cfdb, ebooklet, `-gdc`, `-fenz`, `-fenz-restricted`, `-esa-sst`, `-wrf-3k` and
+  `flow-forecast-app-envlib` (checked 2026-12-08).
+- **Images:** they install the stack from PyPI at build time, so the locks above do not reach them. Which image runs
+  which version, and the rebuild that takes the 2026-12-07 releases, are in `envlib-ingest-base/OPEN_WORK.md`, the item
+  "Rebuild the ingest images on envlib 0.2.0, so producers enforce the commons licence policy".
+- **The EDR API runs as two instances** of envlib-api 0.8.0 (PyPI), repo `envlib/envlib-api`. Its image installs
+  from its lock: the lock is re-locked to envlib 0.3.0 (commit `8b576a1`), but the deployed `0.8.0` image was built
+  before that and runs envlib 0.2.0 until a rebuild under a new tag. Its open work is the `### EDR API (new service)`
+  group; plans 1–8, the umbrella item and the restricted deploy are closed (`OPEN_WORK_DONE.md`).
+  - **Public:** `https://api.envlib.xyz`, behind a Cloudflare Tunnel, with its docs at `/docs/`. The swarm stack is
+    `envlib-api` (deployed 2026-11-30). It serves open licences only, and the commons declares itself open-only.
+  - **Restricted (since 2026-12-08):** `https://api-restricted.envlib.xyz`, behind Cloudflare Access: an email code
+    for the people Mike lists, a tagged service token for scripts. The swarm stack is `envlib-restricted-api`
+    (`docker-swarm-restricted.yml`, deployed with `deploy.sh restricted`), serving the restricted catalogue's 18
+    datasets with `licenses = "any"`. Procedures, including giving someone access, are in the envlib-api README
+    ("The restricted instance on this swarm", "Behind Cloudflare Access").
+  - **Open since 2026-12-08:** "The API's logged errors never reach Sentry" affects both instances now._
 
 _Status 2026-12-07 (checked on PyPI; replaced 2026-12-08):
 - **The released stack:** booklet 0.12.11, s3func 0.11.0, ebooklet 0.13.2, cfdb 0.12.1, envlib 0.3.0 and

@@ -3,13 +3,12 @@
 Tracks **verification debts** (work done but not yet proven; each has a close-check — remove the item once it passes) and **backlog** (known work not yet started) for the **stack-development track** (the envlib/cfdb/ebooklet packages themselves). The **datasets/ingestion track** (ingest toolkit + per-source repos, dataset selection, the tethys data migration) is tracked separately in `envlib-ingest-base/OPEN_WORK.md` (split 2026-07-19). Items are tagged: `[envlib]` (this repo), `[booklet]`, `[s3func]`, `[ebooklet]`, `[cfdb]`, `[cfdb-ingest]`, `[ifs-download]`, `[infra]`, `[MEGA]` and `[new service]`. The Backlog is grouped by the package an item changes. Completed items move to **`OPEN_WORK_DONE.md`** (newest first), so this file shows only open work.
 
 _Status 2026-12-08 (checked on PyPI; the previous header is in `OPEN_WORK_DONE.md`, "History: superseded status headers"):
-- **The released stack:** booklet 0.12.11, s3func 0.11.0, ebooklet 0.13.2, cfdb 0.12.1, envlib 0.3.0 and
-  envlib-ingest-base 0.11.3. New on 2026-12-07: s3func 0.11.0 (a lock ticket stored as two versions is removed
-  completely, and `settle_delay` below 1.0 is refused) and envlib 0.3.0 (a re-pointed catalogue entry is refused
-  unless `repoint=True`, and a retraction deletes under the dataset's write lock). Both were plan-reviewed
-  (`lock-fixes-plan-1`, Fable + Sonnet) and code-reviewed (`lock-fixes-code-1`, Sonnet); record
-  `envlib-ingest-base/planning/lock-fixes-2026-12.md`. What each earlier release carried is in the superseded
-  headers and each package's changelog.
+- **The released stack:** booklet 0.12.11, s3func 0.11.0, ebooklet 0.13.2, cfdb 0.12.2, envlib 0.3.0 and
+  envlib-ingest-base 0.11.3. New on 2026-12-08: cfdb 0.12.2. Numpy-integer slice bounds select what plain ints
+  select, and a non-integer bound, a boolean or a step other than 1 raises; the xarray backend applies steps. It was
+  plan-reviewed (`cfdb-npint-plan-1`, Fable + Sonnet) and code-reviewed (`cfdb-npint-code-1`, Fable); records in
+  cfdb `plans/numpy-int-bounds-plan-2026-12-08.md` and `benchmarks/results/`. What each earlier release carried is
+  in the superseded headers and each package's changelog.
 - **Live datasets:** every one is on ebooklet storage format 3. FENZ's 11 datasets are live in the commons (owner
   `fenz`, history from 1996), GDC's 6 since 2026-12-05, and ESNZ's and MetService's 18 in the restricted catalogue
   (`envlib-restricted/catalogue`, non-open licences, read by URL, and served by the restricted API below).
@@ -19,7 +18,7 @@ _Status 2026-12-08 (checked on PyPI; the previous header is in `OPEN_WORK_DONE.m
   `flow-forecast-app-envlib` are still on ebooklet 0.13.0 and cfdb 0.11.0 (the item "Refresh locks to booklet
   0.12.11 and ebooklet 0.11.2"). Committed in envlib, envlib-api, `envlib-ingest-base` and `-ecan-env`; still
   uncommitted in cfdb, ebooklet, `-gdc`, `-fenz`, `-fenz-restricted`, `-esa-sst`, `-wrf-3k` and
-  `flow-forecast-app-envlib` (checked 2026-12-08).
+  `flow-forecast-app-envlib` (checked 2026-12-08). No lock is on cfdb 0.12.2 yet.
 - **Images:** they install the stack from PyPI at build time, so the locks above do not reach them. Which image runs
   which version, and the rebuild that takes the 2026-12-07 releases, are in `envlib-ingest-base/OPEN_WORK.md`, the item
   "Rebuild the ingest images on envlib 0.2.0, so producers enforce the commons licence policy".
@@ -391,17 +390,25 @@ The live rollout of the released stack is tracked in the ingestion file (below).
 
 ### cfdb
 
-- [ ] **[cfdb] numpy-integer slice bounds are ignored silently: the whole axis comes back** (added 2026-12-03,
-  Mike; found during the FENZ archive assessment, envlib-ingest-base `planning/fenz.md`). On cfdb 0.12.1,
-  `v[:, np.int64(10):np.int64(20)].data` returns all 100 steps of a 100-step axis, where `v[:, 10:20]` returns 10;
-  a 1-D coordinate does the same. Bounds from `np.searchsorted` are `np.int64`, so a windowed read quietly reads
-  everything (a remote read downloads the whole axis) and the caller's arrays no longer line up with its window.
-  Cause (read, not yet tested): `cfdb/indexers.py` normalises bounds with `isinstance(start, int)` (lines ~180–188
-  and 236–242, and `isinstance(key, int)` for scalar keys at ~192), which is False for numpy integers, so each bound
-  is treated as `None`. Fix: accept any integer (`operator.index` / `numbers.Integral`), and refuse other bound types
-  loudly rather than dropping them. **Close-check:** released, with tests that `np.int64`/`np.int32` bounds and
-  scalar keys select exactly what plain ints select, and that a float or string bound raises; the tests fail on
-  0.12.1.
+- [ ] **[cfdb] `get_chunk` on a view ignores the view's offset** (added 2026-12-08, plan review
+  `cfdb-npint-plan-1`, both arms; reproduced on 0.12.1). `Variable.get_chunk(sel)` resolves a user `sel` in
+  `_get_raw_chunk` (`cfdb/support_classes.py`) against the full variable, without composing it with the view's
+  `_sel`: `v[5:35].get_chunk(slice(0, 5))` returns values 0–4, where `v[5:35][0:5]` gives 5–9. The same path skips
+  `normalize_user_key`, so a negative start returns NaN (`v.get_chunk(slice(-5, None))`, plain ints too), an
+  over-long bound is not clamped, and a numpy scalar key raises `TypeError`. Numpy slice bounds, float bounds and
+  steps are already handled by the type check in `slice_slice` (cfdb 0.12.2). Normalising `sel` there was measured
+  for 0.12.2 and left out: +1.1 µs per `get_chunk` call (+4–6 %, against a 1.5 % noise floor), and +0.9 % on a
+  `combine(overlap='first')` that calls `get_chunk` per element (cfdb `benchmarks/results/npint-2026-12-08/RESULTS.md`,
+  section 2). **Wanted:**
+  resolve a user `sel` the way `_get` does (normalise, then compose with `_sel`), with the cost weighed again.
+  **Close-check:** released, with tests that `get_chunk` on a view and with negative bounds matches `[...]`.
+- [ ] **[cfdb] A numpy-integer groupby chunk override skips the mixed-period guard** (added 2026-12-08, D4 of
+  plan review `cfdb-npint-plan-1`; reproduced by both arms). `Dataset.groupby` (`cfdb/main.py:370`) and
+  `Variable.groupby` (`cfdb/support_classes.py:1698`) test a spatial chunk-size override with `isinstance(v, int)`.
+  `{'time': 'M', 'y': 4}` raises the "Mixing irregular time period groupby with spatial chunk sizes" `ValueError`,
+  but `{'time': 'M', 'y': np.int64(4)}` skips the guard, and the override is silently ignored. **Wanted:** accept
+  any integer there (`operator.index`). **Close-check:** a test that the numpy override raises the same
+  `ValueError`, failing on the unfixed code.
 - [ ] **[cfdb] A `flag='n'` replacement over an existing remote may read the old remote's chunks and drop
   attrs keys** (added 2026-11-24; seen by both arms of code review `edr-mongo-code-1`, outside that
   change; not yet reproduced by me). Fable saw `cfdb.open_edataset(flag='n')` over an existing remote read
@@ -450,14 +457,6 @@ The live rollout of the released stack is tracked in the ingestion file (below).
       variable, data variables included. The `creator.md` example passes only because its hidden setup opens a
       dataset with coordinates alone. **Wanted:** check coordinates only; then let that example's setup use a
       dataset with data variables.
-- [ ] **[cfdb] a slice with numpy-integer bounds is silently ignored and returns the whole axis** (found 2026-11-10 in
-      `wrf-model-eval`, cfdb 0.11.0). `v[np.int64(5000):np.int64(5120), :]` on an `(8760, 1300)` variable returns shape
-      `(8760, 1300)`; the same slice with Python ints returns `(120, 1300)`. Indices from `np.flatnonzero`,
-      `np.searchsorted` or `argmax` are numpy integers, so this is easy to hit, and nothing warns. Probable cause, from
-      a grep and not a full reading: `cfdb/indexers.py` tests slice bounds with `isinstance(start, int)` (lines 180,
-      184, 236, 242), which a numpy integer fails. A fix would accept `numbers.Integral` (or call
-      `operator.index`). **Close-check:** a test that slices with `np.int64`, `np.int32` and Python ints and requires
-      identical shapes and values, which fails before the fix. Caller-side workaround meanwhile: `int(...)` the bounds.
 - [ ] **[cfdb] `truncate` leaves dead rows that read back as values after a gapped re-extend** (added 2026-11-11,
       plan review `wrf3k-append-plan-1`, both arms ran it). `Coordinate.truncate` keeps the truncated rows in
       partial boundary chunks as "dead data" (`support_classes.py:1275`). If the axis is later extended over those
