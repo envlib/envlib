@@ -4,6 +4,48 @@ Completed items from `OPEN_WORK.md` (the stack-development track), moved here on
 
 ## Done (newest first)
 
+- [x] ~~**[new service] Deploy a second envlib-api for the restricted catalogue, behind Cloudflare Access**~~ —
+  **CLOSED 2026-12-08: every close-check passed.** Mike deployed the stack `envlib-restricted-api` from envlib-api
+  commit `8b576a1` with the README's steps R1–R9. He confirmed that R6 showed production's service versions and
+  tunnel connectors unchanged, that `envlib-api status` exits 0 in the restricted refresher, and that a private
+  browser window gets the Access login and an email code lets him in. Checked from outside the same day, with
+  Python's default User-Agent: no token gets `302` to the login on `/` and `/collections`; the token gets `200`,
+  and `/collections` lists all 18 datasets of `/catalogue`; area queries on 2026-12-07 return values from esnz
+  `temperature` (58 of 58 stations), metservice `temperature` (54 of 56) and both `metservice-relative-humidity`
+  datasets. Follow-ups, open: "The `envlib` hint on a second instance", "The API's logged errors never reach
+  Sentry" and "Zero Trust free plan: the seat limit for the restricted API". (added
+  2026-12-07, Mike). It serves the restricted catalogue (`envlib-restricted/catalogue`, which declares
+  `{'licenses': 'any'}`, checked 2026-12-07) to the people and scripts Mike admits.
+  - **The plan:** `envlib-api/planning/restricted-api-plan-1.md`, plan-reviewed by Fable and Sonnet (round
+    `restricted-api-plan-1`, its brief, reports and synthesis beside it) and approved by Mike on 2026-12-07. In
+    short: `docker-swarm-restricted.yml` is `docker-swarm.yml` with only its swarm object `name:` values changed,
+    so `services:` and every in-container path are production's; `deploy.sh commons|restricted` pairs each file
+    with its stack name; `test_stack.py` runs on both stacks and requires the copy to equal the original with
+    names set aside and to share no swarm object. Mike's rulings: the catalogue URL stays out of the envlib-api
+    repo; no Sentry cron monitor (the free plan has one, production's); no `originRequest.access`.
+  - **The procedure:** envlib-api README, "The restricted instance on this swarm" (the deploy, its gates and its
+    rollback) and "Behind Cloudflare Access".
+  - **Status (2026-12-07):** Access is done (One-time PIN, both policies, the application), and the tunnel
+    `envlib-restricted-api` exists and is routed: without the token the hostname answers `302` to the login; with
+    it, `530` (error 1033, no connector). The service token's secret is in `~/.envlib/restricted-api.toml`. **The
+    files, tests and README are written, code-reviewed and uncommitted** in envlib-api. Code review
+    `restricted-api-code-1` (Fable and Sonnet, `planning/restricted-api-code-1-review-*.md`) found the files sound
+    to deploy, and its fixes are in: names pinned to their keys, only declared volumes, `deploy.sh` run for real
+    (one argument, `--detach=true`), README TOMLs and rollback tested, the procedure renumbered R1–R9 with
+    "Deploy step N" cross-references, and the member-bucket paths redacted from the filed reports. 44 of 44
+    mutants killed. README 5c's Configuration Rule covers the restricted host since 2026-12-08: Python's default
+    User-Agent with the token now gets `530` (error 1033, no connector) where it got `403 error code: 1010`, and
+    `api.envlib.xyz` still answers `200`. The Service Auth policy admits tokens by the tag `access: restricted-api`
+    since 2026-12-08 (README "Giving someone access"; checked: the tagged token `200`, a wrong secret `401`).
+    **Next:** Mike reviews and commits (not `uv.lock`); then README steps
+    R1–R9 on the swarm. Not yet checked: the free plan's seat limit, and whether a service token takes a seat.
+  - **The B2 object** behind the plan's "17 of 18" now answers 404, and both code-review arms listed 18 of 18
+    locally (envlib-ingest-base's item "`metservice-relative-humidity`: one object answers B2 500").
+  - **Close-check:** production's service versions are unchanged by the deploy; the restricted `/collections`
+    lists every dataset of `/catalogue`, or the API log names each one left out with a known cause; an area query
+    on a recent day returns non-empty values for an `esnz` and a `metservice` dataset; the README's Access checks
+    pass (login page in a private window, no data without the token on `/` and `/collections`, `200` with it,
+    also with Python's default User-Agent).
 - [x] ~~**[envlib] ts_ortho bbox spans 350° across the antimeridian**~~ — **CLOSED 2026-11-30:** the fix is in envlib 0.1.9, and Mike re-registered both collections with it (`envlib-ingest-base/planning/reregister_qc_bbox.py`; no data push, `created_at` kept). Close-check passed on the live catalogue: both `bbox` are `[169.76028, -44.95052, -176.55923, -42.10505]`, a `Catalogue.query(bbox=[-40, -45, -20, -42])` over the Atlantic matches nothing, and boxes over the Chathams and over Canterbury still match both. The three raw ECan entries never held a station east of 174° E. (added 2026-11-24, plan review `edr-api-plan-3`, Fable; checked live). The two ECan QC streamflow collections (`814fd7…`, `6ca564…`) hold two Chatham Islands stations at lon −176.7. `_extract_state` takes the plain min/max of the station longitudes, so their catalogue `bbox` is `[-176.664, -44.95, 173.84, -42.11]`: almost the whole globe, instead of a box crossing the antimeridian (west > east, which the catalogue already allows for grids). The EDR API copies the `bbox` into each collection's extent, and `Catalogue.query(bbox=…)` matches these collections far too widely. **Fix:** for point datasets, choose the smaller of the two longitude spans (the plain one, or the one across ±180) and write west > east when it crosses. **Close-check:** both collections' `bbox` becomes about `[169.8, -44.95, -176.55, -42.11]` after a re-publish, and a `Catalogue.query(bbox=…)` over the Atlantic no longer matches them. **Status (2026-11-26):** the fix is released in envlib 0.1.9 ("EDR plan 5: catalogue discovery": the shortest arc of the stations reprojected to EPSG:4326, whatever the CRS). Recomputed from the live datasets, both boxes become `[169.76028, -44.95052, -176.55923, -42.10505]`, and the other three station boxes are unchanged (`envlib-api/planning/close-checks-catalogue-2026-11-25.md`). The re-publish waits on the ingestion item "Rebuild the ingest images on envlib 0.1.9, so the station bboxes that cross 180° are corrected", because the ECan images install envlib from PyPI.
 - [x] ~~**[envlib + new service] The software for any licence, the commons open-only**~~ — **CLOSED 2026-11-30.**
   Planned in `plans/licence-plan-1.md` (plan review `envlib-licence-plan-1`, Sonnet 5.5 and Fable 5.2), code-reviewed
@@ -432,6 +474,32 @@ Next: Mike pushes `dev` (CI with the MongoDB service, on 3.10–3.12) and releas
 - [x] ~~**[ebooklet] Review + release 0.8.4**~~ — **DONE 2026-07-02**: push-integrity fixes implemented, Gemini-reviewed (2 review findings fixed, 2 deferred to design items — one remains in Backlog (clock-skew), 1 disputed, 1 mitigated), 8 regressions green, committed (`1e6f57d`) and released to PyPI (0.8.4 confirmed live). Conda status unverified (no `meta.yaml` found under `ebooklet/conda/`).
 
 ## History: superseded status headers
+
+_Status 2026-12-07 (checked on PyPI; replaced 2026-12-08):
+- **The released stack:** booklet 0.12.11, s3func 0.11.0, ebooklet 0.13.2, cfdb 0.12.1, envlib 0.3.0 and
+  envlib-ingest-base 0.11.3. New on 2026-12-07: s3func 0.11.0 (a lock ticket stored as two versions is removed
+  completely, and `settle_delay` below 1.0 is refused) and envlib 0.3.0 (a re-pointed catalogue entry is refused
+  unless `repoint=True`, and a retraction deletes under the dataset's write lock). Both were plan-reviewed
+  (`lock-fixes-plan-1`, Fable + Sonnet) and code-reviewed (`lock-fixes-code-1`, Sonnet); record
+  `envlib-ingest-base/planning/lock-fixes-2026-12.md`. What each earlier release carried is in the superseded
+  headers and each package's changelog.
+- **Live datasets:** every one is on ebooklet storage format 3. FENZ's 11 datasets are live in the commons (owner
+  `fenz`, history from 1996), GDC's 6 since 2026-12-05, and ESNZ's and MetService's 18 in the restricted catalogue
+  (`envlib-restricted/catalogue`, non-open licences, read by URL).
+- **Locks (refreshed 2026-12-07, uncommitted):** every repo that pins the stack is on booklet 0.12.11 and s3func
+  0.11.0, and on envlib 0.3.0 where it pins envlib. cfdb, envlib, envlib-api, `envlib-ingest-base`, `-ecan-env`,
+  `-gdc`, `-fenz` and `-fenz-restricted` are on ebooklet 0.13.2 and cfdb 0.12.1; `-esa-sst`, `-wrf-3k` and
+  `flow-forecast-app-envlib` are still on ebooklet 0.13.0 and cfdb 0.11.0 (the item "Refresh locks to booklet
+  0.12.11 and ebooklet 0.11.2").
+- **Images:** they install the stack from PyPI at build time, so the locks above do not reach them. Which image runs
+  which version, and the rebuild that takes the 2026-12-07 releases, are in `envlib-ingest-base/OPEN_WORK.md`, the item
+  "Rebuild the ingest images on envlib 0.2.0, so producers enforce the commons licence policy".
+- **The EDR API is public** at `https://api.envlib.xyz`, behind a Cloudflare Tunnel, with its docs at `/docs/`
+  (envlib-api 0.8.0 on PyPI, deployed 2026-11-30 on the swarm stack `envlib-api`, repo `envlib/envlib-api`; its
+  image installs from its lock, so it runs envlib 0.2.0 until the next re-lock, rebuild and tag bump).
+  0.8.0 serves open licences only, and the commons declares itself open-only (2026-11-30). Plans 1–8 and the
+  umbrella item are closed
+  (`OPEN_WORK_DONE.md`). Its open work is the `### EDR API (new service)` group._
 
 _Status 2026-11-30 (checked on PyPI; replaced 2026-12-07):
 - **The released stack:** booklet 0.12.11, s3func 0.10.0, ebooklet 0.13.2 and cfdb 0.12.1 (ebooklet 0.13.0 and

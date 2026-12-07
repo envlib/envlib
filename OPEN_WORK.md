@@ -2,7 +2,7 @@
 
 Tracks **verification debts** (work done but not yet proven; each has a close-check — remove the item once it passes) and **backlog** (known work not yet started) for the **stack-development track** (the envlib/cfdb/ebooklet packages themselves). The **datasets/ingestion track** (ingest toolkit + per-source repos, dataset selection, the tethys data migration) is tracked separately in `envlib-ingest-base/OPEN_WORK.md` (split 2026-07-19). Items are tagged: `[envlib]` (this repo), `[booklet]`, `[s3func]`, `[ebooklet]`, `[cfdb]`, `[cfdb-ingest]`, `[ifs-download]`, `[infra]`, `[MEGA]` and `[new service]`. The Backlog is grouped by the package an item changes. Completed items move to **`OPEN_WORK_DONE.md`** (newest first), so this file shows only open work.
 
-_Status 2026-12-07 (checked on PyPI; the previous header is in `OPEN_WORK_DONE.md`, "History: superseded status headers"):
+_Status 2026-12-08 (checked on PyPI; the previous header is in `OPEN_WORK_DONE.md`, "History: superseded status headers"):
 - **The released stack:** booklet 0.12.11, s3func 0.11.0, ebooklet 0.13.2, cfdb 0.12.1, envlib 0.3.0 and
   envlib-ingest-base 0.11.3. New on 2026-12-07: s3func 0.11.0 (a lock ticket stored as two versions is removed
   completely, and `settle_delay` below 1.0 is refused) and envlib 0.3.0 (a re-pointed catalogue entry is refused
@@ -12,21 +12,29 @@ _Status 2026-12-07 (checked on PyPI; the previous header is in `OPEN_WORK_DONE.m
   headers and each package's changelog.
 - **Live datasets:** every one is on ebooklet storage format 3. FENZ's 11 datasets are live in the commons (owner
   `fenz`, history from 1996), GDC's 6 since 2026-12-05, and ESNZ's and MetService's 18 in the restricted catalogue
-  (`envlib-restricted/catalogue`, non-open licences, read by URL).
-- **Locks (refreshed 2026-12-07, uncommitted):** every repo that pins the stack is on booklet 0.12.11 and s3func
-  0.11.0, and on envlib 0.3.0 where it pins envlib. cfdb, envlib, envlib-api, `envlib-ingest-base`, `-ecan-env`,
-  `-gdc`, `-fenz` and `-fenz-restricted` are on ebooklet 0.13.2 and cfdb 0.12.1; `-esa-sst`, `-wrf-3k` and
+  (`envlib-restricted/catalogue`, non-open licences, read by URL, and served by the restricted API below).
+- **Locks (refreshed 2026-12-07):** every repo that pins the stack is on booklet 0.12.11 and s3func 0.11.0, and on
+  envlib 0.3.0 where it pins envlib. cfdb, envlib, envlib-api, `envlib-ingest-base`, `-ecan-env`, `-gdc`, `-fenz`
+  and `-fenz-restricted` are on ebooklet 0.13.2 and cfdb 0.12.1; `-esa-sst`, `-wrf-3k` and
   `flow-forecast-app-envlib` are still on ebooklet 0.13.0 and cfdb 0.11.0 (the item "Refresh locks to booklet
-  0.12.11 and ebooklet 0.11.2").
+  0.12.11 and ebooklet 0.11.2"). Committed in envlib, envlib-api, `envlib-ingest-base` and `-ecan-env`; still
+  uncommitted in cfdb, ebooklet, `-gdc`, `-fenz`, `-fenz-restricted`, `-esa-sst`, `-wrf-3k` and
+  `flow-forecast-app-envlib` (checked 2026-12-08).
 - **Images:** they install the stack from PyPI at build time, so the locks above do not reach them. Which image runs
   which version, and the rebuild that takes the 2026-12-07 releases, are in `envlib-ingest-base/OPEN_WORK.md`, the item
   "Rebuild the ingest images on envlib 0.2.0, so producers enforce the commons licence policy".
-- **The EDR API is public** at `https://api.envlib.xyz`, behind a Cloudflare Tunnel, with its docs at `/docs/`
-  (envlib-api 0.8.0 on PyPI, deployed 2026-11-30 on the swarm stack `envlib-api`, repo `envlib/envlib-api`; its
-  image installs from its lock, so it runs envlib 0.2.0 until the next re-lock, rebuild and tag bump).
-  0.8.0 serves open licences only, and the commons declares itself open-only (2026-11-30). Plans 1–8 and the
-  umbrella item are closed
-  (`OPEN_WORK_DONE.md`). Its open work is the `### EDR API (new service)` group._
+- **The EDR API runs as two instances** of envlib-api 0.8.0 (PyPI), repo `envlib/envlib-api`. Its image installs
+  from its lock: the lock is re-locked to envlib 0.3.0 (commit `8b576a1`), but the deployed `0.8.0` image was built
+  before that and runs envlib 0.2.0 until a rebuild under a new tag. Its open work is the `### EDR API (new service)`
+  group; plans 1–8, the umbrella item and the restricted deploy are closed (`OPEN_WORK_DONE.md`).
+  - **Public:** `https://api.envlib.xyz`, behind a Cloudflare Tunnel, with its docs at `/docs/`. The swarm stack is
+    `envlib-api` (deployed 2026-11-30). It serves open licences only, and the commons declares itself open-only.
+  - **Restricted (since 2026-12-08):** `https://api-restricted.envlib.xyz`, behind Cloudflare Access: an email code
+    for the people Mike lists, a tagged service token for scripts. The swarm stack is `envlib-restricted-api`
+    (`docker-swarm-restricted.yml`, deployed with `deploy.sh restricted`), serving the restricted catalogue's 18
+    datasets with `licenses = "any"`. Procedures, including giving someone access, are in the envlib-api README
+    ("The restricted instance on this swarm", "Behind Cloudflare Access").
+  - **Open since 2026-12-08:** "The API's logged errors never reach Sentry" affects both instances now._
 
 ## Verification debts
 
@@ -115,6 +123,28 @@ The live rollout of the released stack is tracked in the ingestion file (below).
 
 ### EDR API (new service)
 
+- [ ] **[new service] Zero Trust free plan: the seat limit for the restricted API** (added 2026-12-08, the
+  follow-up of the closed item "Deploy a second envlib-api for the restricted catalogue, behind Cloudflare
+  Access"). People reach `api-restricted.envlib.xyz` through Cloudflare Access on the Zero Trust free plan. Not
+  checked: how many users the free plan allows, and whether a service token takes a seat. **Close-check:** the
+  limit and the service-token answer are read from the Zero Trust dashboard (or Cloudflare's plan page) and noted
+  in the envlib-api README's "Giving someone access".
+- [ ] **[new service] The `envlib` hint on a second instance** (added 2026-12-07, code review
+  `restricted-api-code-1`, Fable). Each `/catalogue` entry's `envlib_snippet` (`envlib_api/api/cost.py`,
+  `SNIPPET`) opens the dataset with `envlib.Catalogue()`, which reads the commons, so on the restricted instance
+  it raises `IndexError` for every dataset (executed by the arm). The envlib-api README says so in "The
+  restricted instance on this swarm". **Fix, in a release:** drop the hint, or name the instance's catalogue in
+  it, when `[refresher] catalogue_url` is not the commons. **Close-check:** on a second instance the hint either
+  is absent or opens the dataset when run.
+- [ ] **[new service] The API's logged errors never reach Sentry** (added 2026-12-07, code review
+  `restricted-api-code-1`, Sonnet; verified: the lock pins sentry-sdk 3.0.0, whose default integrations include
+  no logging one). `server.py` calls `sentry_sdk.init` without a `LoggingIntegration`, so `logger.error` lines
+  (MongoDB failures, the cache-refusal alarm that `app.py` says "Sentry reports", the missing-client-address
+  error) send nothing; only unhandled exceptions do. This affects production now. **Fix, in a release:** add
+  `LoggingIntegration(event_level=logging.ERROR)` to the API's init (the refresher's `cli.py` sets
+  `event_level=None` deliberately, so leave that one), with a test that a `logger.error` produces one event.
+  **Close-check:** a forced `logger.error` in a deployed API appears in Sentry.
+
 - [ ] **[new service] Warm the cold `/collections`** (added 2026-11-27, from closing "EDR plan 6: going public").
   - **The problem:** a cold `/collections` reads every collection's attrs and coordinates from B2 one after another.
     It took about 24 s for 18 collections on plan 6's local smoke test of the 0.6.0 image (28 s in plan 4), against
@@ -170,14 +200,15 @@ The live rollout of the released stack is tracked in the ingestion file (below).
     locally, with no publish. Each failure becomes its own item for extending the standard: a vocabulary entry,
     or a structural gap such as "No representation for IRREGULAR station series".
   - **What follows:**
-    - the datasets that pass go in a catalogue of their own, served by a second instance (envlib-api README,
-      "A second instance, for another catalogue");
+    - the datasets that pass go in a catalogue of their own, served by an instance of their own (envlib-api README,
+      "A second instance, for another catalogue"; the restricted catalogue's instance, live since 2026-12-08, is a
+      different one);
     - the forecasts wait for "EDR forecasts (option C)";
     - private ones wait for private-bucket support in envlib-api, an item to add only when a real one needs it.
   - **Many of them have licences that are not open** (Mike, 2026-11-29). That is in place since envlib 0.2.0 and
     envlib-api 0.8.0 (the closed item "The software for any licence, the commons open-only"): their instance sets
     `[refresher] licenses = "any"`, and a custom licence is a `LicenseRef-` with a `license_url`.
-  - **The second instance must not broadcast its datasets** (Mike: not listed with the commons, obscured rather than
+  - **The web apps' instance must not broadcast its datasets** (Mike: not listed with the commons, obscured rather than
     private). It needs a config switch that turns off the listing routes (`/collections`, `/catalogue`), so only a
     known `/collections/{id}` answers, plus no docs links and `X-Robots-Tag: noindex`. Where an app has a backend,
     Cloudflare Access with a service token adds a real gate; a token in browser code would be public.
