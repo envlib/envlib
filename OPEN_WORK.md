@@ -2,31 +2,28 @@
 
 Tracks **verification debts** (work done but not yet proven; each has a close-check — remove the item once it passes) and **backlog** (known work not yet started) for the **stack-development track** (the envlib/cfdb/ebooklet packages themselves). The **datasets/ingestion track** (ingest toolkit + per-source repos, dataset selection, the tethys data migration) is tracked separately in `envlib-ingest-base/OPEN_WORK.md` (split 2026-07-19). Items are tagged: `[envlib]` (this repo), `[booklet]`, `[s3func]`, `[ebooklet]`, `[cfdb]`, `[cfdb-ingest]`, `[ifs-download]`, `[infra]`, `[MEGA]` and `[new service]`. The Backlog is grouped by the package an item changes. Completed items move to **`OPEN_WORK_DONE.md`** (newest first), so this file shows only open work.
 
-_Status 2026-11-30 (checked on PyPI):
-- **The released stack:** booklet 0.12.11, s3func 0.10.0, ebooklet 0.13.2 and cfdb 0.12.1 (ebooklet 0.13.0 and
-  cfdb 0.12.0 released 2026-11-24, carrying the MongoDB read path of "EDR plan 1: the MongoDB read path";
-  ebooklet 0.13.1 the same day, with the incarnation token from "EDR plan 2: the worker service and MongoDB on
-  the swarm"; ebooklet 0.13.2 on 2026-11-25, with `MongoStore(http_session=)` from "EDR plan 3: the API core
-  and station data"; cfdb 0.12.1 on 2026-11-27, with the netCDF export fixes of the closed item "[cfdb] ts_ortho
-  → netCDF export crashes on the geometry coord"), envlib 0.2.0 (2026-11-30, with the licence policy of the closed
-  item "The software for any licence, the commons open-only") and envlib-ingest-base 0.9.0 (2026-11-29, with the Hilltop module of
-  "Plan 1" in `envlib-ingest-base/OPEN_WORK.md`) and 0.10.0 (2026-12-01: the runner, quality codes and the Hilltop survey of
-  "Plan 2"; its base image runs envlib 0.2.0) and 0.11.0 (2026-12-02: the FENZ adapter, the runner's reach clamp
-  and last-reading rule, the operator and station-ref guards, and the as-given backfill; it needs envlib >= 0.2.0) and
-  0.11.1 (2026-12-02: the unit offset, the 00:00 UTC lone-reading rule, the 404-only seam fallback with retries, and a
-  required backfill `--end`) and 0.11.2 (2026-12-03: a pinned catalogue other than the commons, `runner.publisher`, a
-  `preflight` hook, the stored-id and re-point refusals, and a rain mask over several series) and 0.11.3 (2026-12-04:
-  `fenz.FenzArchiveAdapter`, a reader of FENZ's own 2021 archive). FENZ's 11 datasets are live in the commons (owner
-  `fenz`, 2026-12-02; history from 1996 since 2026-12-04); ESNZ's and MetService's 18 are live in the restricted catalogue
-  (`envlib-restricted/catalogue`, non-open licences, read by URL; 2026-12-02).
-- **Live datasets:** every one is on ebooklet storage format 3.
-- **Locks:** cfdb, envlib, envlib-api, `envlib-ingest-base` and `-ecan-env` are on ebooklet 0.13.2 and cfdb
-  0.12.1; envlib-api and `envlib-ingest-base` are on envlib 0.2.0 (the toolkit since 0.11.0, which requires it), and `-ecan-env`
-  on envlib 0.1.9, all committed (`-ecan-env` at `e4ee860`, with envlib-ingest-base 0.9.0). Its image `envlib-ingest-ecan-env-raw:0.12` runs that stack (deployed 2026-11-30). `envlib-ingest-gdc` is locked to envlib-ingest-base 0.10.0 and envlib 0.2.0, and its image `envlib-ingest-gdc:0.1` (on base 0.10.0) runs in scratch from 2026-12-01. `-esa-sst`, `-wrf-3k`
-  and `flow-forecast-app-envlib` are still on ebooklet 0.13.0, cfdb 0.11.0 and envlib 0.1.8, with uncommitted lock
-  changes of their own. The rest is the item "Refresh locks to booklet 0.12.11 and ebooklet 0.11.2".
+_Status 2026-12-07 (checked on PyPI; the previous header is in `OPEN_WORK_DONE.md`, "History: superseded status headers"):
+- **The released stack:** booklet 0.12.11, s3func 0.11.0, ebooklet 0.13.2, cfdb 0.12.1, envlib 0.3.0 and
+  envlib-ingest-base 0.11.3. New on 2026-12-07: s3func 0.11.0 (a lock ticket stored as two versions is removed
+  completely, and `settle_delay` below 1.0 is refused) and envlib 0.3.0 (a re-pointed catalogue entry is refused
+  unless `repoint=True`, and a retraction deletes under the dataset's write lock). Both were plan-reviewed
+  (`lock-fixes-plan-1`, Fable + Sonnet) and code-reviewed (`lock-fixes-code-1`, Sonnet); record
+  `envlib-ingest-base/planning/lock-fixes-2026-12.md`. What each earlier release carried is in the superseded
+  headers and each package's changelog.
+- **Live datasets:** every one is on ebooklet storage format 3. FENZ's 11 datasets are live in the commons (owner
+  `fenz`, history from 1996), GDC's 6 since 2026-12-05, and ESNZ's and MetService's 18 in the restricted catalogue
+  (`envlib-restricted/catalogue`, non-open licences, read by URL).
+- **Locks (refreshed 2026-12-07, uncommitted):** every repo that pins the stack is on booklet 0.12.11 and s3func
+  0.11.0, and on envlib 0.3.0 where it pins envlib. cfdb, envlib, envlib-api, `envlib-ingest-base`, `-ecan-env`,
+  `-gdc`, `-fenz` and `-fenz-restricted` are on ebooklet 0.13.2 and cfdb 0.12.1; `-esa-sst`, `-wrf-3k` and
+  `flow-forecast-app-envlib` are still on ebooklet 0.13.0 and cfdb 0.11.0 (the item "Refresh locks to booklet
+  0.12.11 and ebooklet 0.11.2").
+- **Images:** they install the stack from PyPI at build time, so the locks above do not reach them. Which image runs
+  which version, and the rebuild that takes the 2026-12-07 releases, are in `envlib-ingest-base/OPEN_WORK.md`, the item
+  "Rebuild the ingest images on envlib 0.2.0, so producers enforce the commons licence policy".
 - **The EDR API is public** at `https://api.envlib.xyz`, behind a Cloudflare Tunnel, with its docs at `/docs/`
-  (envlib-api 0.8.0 on PyPI, deployed 2026-11-30 on the swarm stack `envlib-api`, repo `envlib/envlib-api`).
+  (envlib-api 0.8.0 on PyPI, deployed 2026-11-30 on the swarm stack `envlib-api`, repo `envlib/envlib-api`; its
+  image installs from its lock, so it runs envlib 0.2.0 until the next re-lock, rebuild and tag bump).
   0.8.0 serves open licences only, and the commons declares itself open-only (2026-11-30). Plans 1–8 and the
   umbrella item are closed
   (`OPEN_WORK_DONE.md`). Its open work is the `### EDR API (new service)` group._
@@ -78,6 +75,10 @@ The live rollout of the released stack is tracked in the ingestion file (below).
   PyPI 2026-11-10).
   **Status 2026-11-24:** every lock now has booklet 0.12.11, and ebooklet 0.12.0 or later. The later releases are
   folded into this item.
+  **Status 2026-12-07:** every lock was refreshed to s3func 0.11.0 and envlib 0.3.0 (uncommitted). The three repos
+  below were found with clean locks first, so the "uncommitted lock refreshes" warned about here are gone; `-esa-sst`
+  still holds an uncommitted `PROVENANCE.md` edit (last changed 2026-10-27), `-wrf-3k` no longer does. Left: their
+  ebooklet 0.13.0 and cfdb 0.11.0, with the command below.
   - **Refreshed and committed (checked 2026-11-30):** cfdb, envlib, envlib-api, `envlib-ingest-base` and
     `-ecan-env` are on booklet 0.12.11, ebooklet 0.13.2 and cfdb 0.12.1. envlib's suite (236) and envlib-api's
     (951) passed on cfdb 0.12.1 (2026-11-27). `-esa-sst`, `-wrf-3k` and `flow-forecast-app-envlib` are still on

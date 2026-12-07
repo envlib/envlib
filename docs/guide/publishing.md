@@ -30,6 +30,8 @@ By default (`verify_objects=True`), publish also **verifies the pushed remote be
 
 **Updating a dataset** is the same call: append new time steps to your local file, `publish()` again. The catalogue entry's extents refresh; `modified_at` bumps *only if something actually changed* (a byte-identical re-publish is a no-op and leaves `modified_at` alone, so it stays a meaningful recency signal). `created_at` is set once, at first registration, forever.
 
+**Moving a dataset to another remote** (another bucket, key or endpoint) needs `repoint=True`. A catalogue that already lists the dataset's `dataset_version_id` at a different remote refuses `publish`, `register` and `register_from` otherwise: two producers that happen to share an identity would flip the entry between two datasets. The check runs before anything is pushed, and again under the catalogue's lock. "The same remote" means the same endpoint (compared without case, a default port or a trailing slash), bucket and `db_key`; a changed `db_url` alone is not a move. With `repoint=True` the entry moves and a warning names the old remote, which stays where it was for its owner to retract.
+
 **Watching a large push**: the upload narrates itself on the `ebooklet.push` logger — per-group records with cumulative rate and ETA, plus exact upfront totals. Opt in before calling `publish()`:
 
 ```python
@@ -83,6 +85,11 @@ cat.deregister(dataset_version_id, rcg_conn,
 **Delist** (the default) removes only the catalogue entry — the hosted data stays up for existing consumers; the dataset just stops being discoverable. This is also step one of fixing a typo'd identity field: deregister, fix the file's attributes, re-register (a new id).
 
 **Retract** (`delete_data=True`) is for data known to be wrong: it also deletes the hosted cfdb file, using the owner credentials you inject. Before deleting anything, envlib verifies that **no other catalogue entry references the same storage target** — if one does (say you re-published a corrected version to the same S3 path), the call refuses rather than destroy the other entry's data.
+
+The deletion runs under the **dataset's own write lock**, so a producer in the middle of a write session is never deleted under. The dataset lock is taken before the catalogue's, so other producers are not held up while a retraction waits. It waits up to `lock_timeout` seconds (default `envlib.catalogue.DEREGISTER_LOCK_TIMEOUT`, 120); then nothing is deleted, and the refusal names each lock ticket in the way with its age. If one belongs to a producer that crashed, break it with the dataset's connection and write keys, `S3Connection(...).open('w').break_other_locks(timestamp=...)` (the refusal gives the cutoff), then retry.
+
+!!! warning "Stop the dataset's producers before retracting"
+    The lock covers one write session, not a whole producer run. A scheduled update that merges in one session and publishes in a second can let a retraction in between; its publish then finds the remote gone and recreates the dataset from its working cache, which may hold only part of the data, under the same id. Scale the producer's schedule to zero first, retract, then remove or re-point the producer.
 
 ### Deleting data after a plain delist
 

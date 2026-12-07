@@ -43,6 +43,9 @@ from envlib.metadata import (
 PUBLIC_RCG_URL: str | None = 'https://b2.envlib.xyz/file/envlib/envlib-commons/catalogue'
 PUBLIC_RCG_ENV_VAR = 'ENVLIB_PUBLIC_RCG_URL'
 DEFAULT_CACHE_DIR = '~/.envlib/cache'
+## How long deregister(delete_data=True) waits for a dataset's write lock: one healthy write session is 16-49 s
+## (measured on the GDC and FENZ ingests, 2026-12-07), so 120 s covers one session ahead of it in the queue.
+DEREGISTER_LOCK_TIMEOUT = 120
 
 STATION_ID_VAR = 'station_id'
 
@@ -173,6 +176,84 @@ def _conn_cache_key(remote_conn) -> str:
         conn = _as_connection(remote_conn)
         key = f'{conn.endpoint_url}|{conn.bucket}|{conn.db_key}|{conn.db_url}'
     return blake2b(key.encode('utf-8'), digest_size=8).hexdigest()
+
+
+def _normalise_endpoint(url):
+    """An endpoint URL compared as the same service: scheme and host lowercased, the scheme's default port
+    (443, 80) and a trailing slash dropped."""
+    if not url:
+        return None
+    parts = urllib.parse.urlsplit(str(url).strip())
+    scheme, netloc = parts.scheme.lower(), parts.netloc.lower()
+    default = {'https': ':443', 'http': ':80'}.get(scheme)
+    if default and netloc.endswith(default):
+        netloc = netloc[: -len(default)]
+    return urllib.parse.urlunsplit((scheme, netloc, parts.path.rstrip('/'), '', ''))
+
+
+def _remote_identity(remote_conn):
+    """Where a member dataset's data lives: ``(endpoint, bucket, db_key)``, the endpoint normalised.
+
+    THE one definition of "the same remote" in envlib: the re-point check and deregister's shared-target guard
+    both use it, so they cannot drift apart. ``db_url`` is not part of it (a public URL can change while the data
+    stays put). None when ``bucket`` or ``db_key`` is missing, which makes an entry not comparable.
+    """
+    conn = remote_conn if isinstance(remote_conn, dict) else _as_connection(remote_conn).to_dict()
+    bucket, db_key = conn.get('bucket'), conn.get('db_key')
+    if not bucket or not db_key:
+        return None
+    return (_normalise_endpoint(conn.get('endpoint_url')), bucket, db_key)
+
+
+def _describe_remote(identity) -> str:
+    endpoint, bucket, db_key = identity
+    return f'{bucket}/{db_key} at {endpoint}'
+
+
+def _check_repoint(where, dataset_version_id, stored_conn, member_conn, repoint, *, early=False):
+    """Refuse a write that would move an existing entry to another remote, unless ``repoint`` asks for it.
+
+    ``stored_conn`` is the entry's ``remote_conn`` (None or {} when the catalogue does not list the id yet). Called
+    twice per write: ``early`` (before anything is written, from a read) and again under the catalogue write lock.
+    Only the second one warns, so a moved or uncomparable entry is reported once. Its warnings name the caller's
+    line: ``_check_repoint`` <- ``_upsert_entry`` <- ``publish``/``register``/``register_from`` <- caller.
+    """
+    if not stored_conn:
+        return
+    old = _remote_identity(stored_conn)
+    new = _remote_identity(member_conn)
+    if old is None:
+        if not early:
+            warnings.warn(
+                f'{where}: the catalogue entry {dataset_version_id} was stored without a bucket or db_key, so its '
+                'remote is not compared with this write; the entry now takes this remote.',
+                UserWarning,
+                stacklevel=4,
+            )
+        return
+    if old == new:
+        return
+    if repoint:
+        if not early:
+            warnings.warn(
+                f'{where}: re-pointing {dataset_version_id} from {_describe_remote(old)} to '
+                f'{_describe_remote(new) if new else member_conn}. The old remote is left in place; its owner can '
+                'retract it.',
+                UserWarning,
+                stacklevel=4,
+            )
+        return
+    msg = (
+        f'{where}: refusing to re-point {dataset_version_id}: the catalogue lists it at {_describe_remote(old)}, '
+        f'not at {_describe_remote(new) if new else member_conn}. Pass repoint=True to move the entry (the old '
+        'remote is left in place).'
+    )
+    raise ValidationError(msg)
+
+
+def _refuse_repoint_early(where, dataset_version_id, stored_conn, member_conn, repoint):
+    """The early re-point check, before anything is written (a separate name, so a test can remove it alone)."""
+    _check_repoint(where, dataset_version_id, stored_conn, member_conn, repoint, early=True)
 
 
 def _validate_data_url(db_url) -> str | None:
@@ -736,6 +817,46 @@ def _check_policy(policy: dict, meta: Metadata):
         raise ValidationError(msg)
 
 
+def _remote_entry(rcg_conn, key):
+    """An entry as the REMOTE catalogue lists it, through a cold read-only open of a throwaway cache (None if the
+    catalogue or the entry does not exist).
+
+    For a key this client's cache holds as an unpushed write (a push that failed): ``rcg.get`` returns that
+    write, not what the catalogue lists, so the re-point check and a retraction's target come from here instead.
+    """
+    with tempfile.TemporaryDirectory(prefix='envlib-entry-') as tmp:
+        try:
+            with ebooklet.open_rcg(rcg_conn, pathlib.Path(tmp) / 'remote.rcg', flag='r') as rcg:
+                return rcg.get(key)
+        except ebooklet.RemoteMissingError:
+            return None
+
+
+def _locked_out_message(target_conn, lock, lock_timeout) -> str:
+    """deregister's refusal when the dataset stayed locked: each ticket with its age, and the exact call that
+    breaks a crashed writer's ticket (ebooklet's break_other_locks is on the WRITE SESSION, and by default breaks
+    only tickets older than 2 hours, so the call names a cutoff)."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    others = lock.other_locks()
+    described = []
+    newest = None
+    for lock_id, info in sorted(others.items()):
+        stamp = info.get('upload_timestamp')
+        if stamp is not None:
+            newest = stamp if newest is None or stamp > newest else newest
+            described.append(f'{lock_id} ({(now - stamp).total_seconds():.0f} s old)')
+        else:
+            described.append(lock_id)
+    cutoff = newest.isoformat() if newest is not None else '<a time after the ticket was written>'
+    return (
+        f'deregister: the dataset {target_conn.get("db_key")!r} stayed locked for {lock_timeout} s by lock tickets '
+        f'{", ".join(described) or "(none listed now)"}; nothing was deleted. Retry once it is free. If a ticket '
+        "belongs to a writer that crashed, break it with the dataset's connection and write keys: "
+        f"ebooklet.S3Connection(...).open('w').break_other_locks(timestamp={cutoff!r}), which removes the "
+        'tickets written at or before that time; make sure no writer is live first.'
+    )
+
+
 def _remote_metadata(rcg_conn):
     """The catalogue's metadata slot as the REMOTE holds it, through a cold read-only open of a throwaway cache.
 
@@ -1165,7 +1286,7 @@ class Catalogue:
 
     def publish(
         self, local_cfdb_path, remote_conn, rcg_remote_conn, *, group_bytes=_NOT_GIVEN, verify_objects: bool = True,
-        **open_kwargs
+        repoint: bool = False, **open_kwargs
     ) -> dict:
         """Validate, push the cfdb data to its S3 remote, verify it, then register it in the RCG.
 
@@ -1187,6 +1308,13 @@ class Catalogue:
         advertised. A re-run after a LOUD push failure is safe (idempotent push,
         upsert entry); a re-run after a SILENT over-claim does NOT heal it - recover
         by retract + full republish (see ``_verify_remote_objects``).
+
+        A catalogue that already lists this dataset_version_id at another remote
+        (another endpoint, bucket or db_key) refuses the publish before anything is
+        pushed, and again under its write lock: two writers with one identity would
+        otherwise flip the entry between two datasets. ``repoint=True`` moves the
+        entry on purpose (a bucket move, say), with a warning naming the old remote,
+        which is left in place for its owner to retract.
         """
         member_conn = _as_connection(remote_conn)
         edataset_kwargs = dict(open_kwargs)
@@ -1202,39 +1330,49 @@ class Catalogue:
             # before: skip CV re-validation (validation on change only).
             first_time = eds.attrs.get('envlib_dataset_version_id') is None
             result = _validate_dataset(eds, validate_cv=first_time)
-            ## The catalogue's policy, on the session's own attrs and before anything is pushed. A refused
-            ## publish pushes nothing; _upsert_entry checks again under the catalogue's write lock.
-            _check_policy(self._read_policy(rcg_remote_conn), result['metadata'])
+            ## The catalogue's policy and the re-point check, on the session's own attrs and before anything is
+            ## pushed. A refused publish pushes nothing; _upsert_entry checks both again under the write lock.
+            policy, stored_conn = self._read_target(rcg_remote_conn, result['dataset_version_id'])
+            _check_policy(policy, result['metadata'])
+            _refuse_repoint_early('publish', result['dataset_version_id'], stored_conn, member_conn, repoint)
             _apply_derived_attrs(eds, result)
             _raise_on_push_failure(eds.push(), 'publish: pushing the dataset data')
 
         if verify_objects:
             _verify_remote_objects(member_conn)
-        self._upsert_entry(rcg_remote_conn, member_conn, result)
+        self._upsert_entry(rcg_remote_conn, member_conn, result, repoint=repoint)
         return result
 
-    def register(self, remote_conn, rcg_remote_conn, verify_objects: bool = True, **open_kwargs) -> dict:
+    def register(
+        self, remote_conn, rcg_remote_conn, verify_objects: bool = True, *, repoint: bool = False, **open_kwargs
+    ) -> dict:
         """Register an already-remote cfdb file in the catalogue (no data push).
 
         ``remote_conn`` must be writable (credentials): first registration
         writes the self-identification attrs (and any auto-populated
         standard_name) into the dataset, pushing that metadata-only change.
+        ``repoint`` as in ``publish``: an entry listed at another remote is
+        refused, before the attrs are written, unless it is True.
         """
         member_conn = _as_connection(remote_conn)
         local_path = self._cache_dir / f'{_conn_cache_key(member_conn)}.cfdb'
         with cfdb.open_edataset(member_conn, local_path, flag='w', **open_kwargs) as eds:
             first_time = eds.attrs.get('envlib_dataset_version_id') is None
             result = _validate_dataset(eds, validate_cv=first_time)
-            _check_policy(self._read_policy(rcg_remote_conn), result['metadata'])
+            policy, stored_conn = self._read_target(rcg_remote_conn, result['dataset_version_id'])
+            _check_policy(policy, result['metadata'])
+            _refuse_repoint_early('register', result['dataset_version_id'], stored_conn, member_conn, repoint)
             if _apply_derived_attrs(eds, result):
                 _raise_on_push_failure(eds.push(), 'register: pushing the self-identification attrs')
 
         if verify_objects:
             _verify_remote_objects(member_conn)
-        self._upsert_entry(rcg_remote_conn, member_conn, result)
+        self._upsert_entry(rcg_remote_conn, member_conn, result, repoint=repoint)
         return result
 
-    def register_from(self, source_rcg, dataset_version_id: str, target_rcg, **open_kwargs) -> dict:
+    def register_from(
+        self, source_rcg, dataset_version_id: str, target_rcg, *, repoint: bool = False, **open_kwargs
+    ) -> dict:
         """Register a dataset in ``target_rcg`` from its entry in another catalogue: a migration.
 
         The way a dataset already in a catalogue of its own moves into another one (the commons, say) with only
@@ -1256,6 +1394,8 @@ class Catalogue:
             dataset_version_id: the entry to copy.
             target_rcg (ebooklet.S3Connection | dict | str): the catalogue to register it in; needs its write
                 credentials.
+            repoint: as in ``publish``. A target that already lists the id at another remote is refused unless
+                this is True; a migration copies the source's remote over the target's.
             **open_kwargs (Any): passed to ``cfdb.open_edataset``.
         """
         source_conn = _as_connection(source_rcg)
@@ -1304,24 +1444,30 @@ class Catalogue:
                 f"not the source entry's {dataset_version_id!r}."
             )
             raise ValidationError(msg)
+        _, target_stored = self._read_target(target_rcg, dataset_version_id)
+        _refuse_repoint_early('register_from', dataset_version_id, target_stored, member_conn, repoint)
         ## the target's own created_at stands if it already holds the entry ("set once, at first registration")
-        self._upsert_entry(target_rcg, member_conn, result, created_at=created_at)
+        self._upsert_entry(target_rcg, member_conn, result, created_at=created_at, repoint=repoint)
         return result
 
-    def _read_policy(self, rcg_remote_conn) -> dict:
-        """The catalogue's policy, from this client's cache (refreshed by the open), without the write lock.
+    def _read_target(self, rcg_remote_conn, dataset_version_id=None):
+        """``(policy, stored remote_conn or None)`` from one read of the catalogue, without the write lock.
 
-        A cache is fail-safe for a write check: ebooklet refreshes the cached slot whenever the remote's is newer,
-        so a stale cache can only hold a policy the remote has since lost, never miss one it has. A catalogue
-        that doesn't exist yet has none.
+        The early checks of a write (licence policy, re-point) read here; ``_upsert_entry`` repeats both under
+        the write lock. The open refreshes this client's cache from the remote first.
+
+        A cache is fail-safe for the policy check: ebooklet refreshes the cached slot whenever the remote's is
+        newer, so a stale cache can only hold a policy the remote has since lost, never miss one it has. A
+        catalogue that doesn't exist yet has no policy and no entries.
         """
         rcg_conn = _as_connection(rcg_remote_conn)
         try:
             with ebooklet.open_rcg(rcg_conn, self._rcg_cache_path(rcg_conn), flag='r') as rcg:
                 slot = rcg.get_metadata()
+                entry = rcg.get(dataset_version_id) if dataset_version_id is not None else None
         except ebooklet.RemoteMissingError:
-            return dict(_policy.DEFAULT)
-        return _parse_policy(slot)
+            return dict(_policy.DEFAULT), None
+        return _parse_policy(slot), (entry or {}).get('remote_conn')
 
     def policy(self, rcg_remote_conn) -> dict:
         """The policy a catalogue declares, ``{'licenses': 'open' | 'any'}``, as the catalogue itself holds it.
@@ -1394,6 +1540,7 @@ class Catalogue:
         delete_data: bool = False,
         access_key_id=None,
         access_key=None,
+        lock_timeout: float = DEREGISTER_LOCK_TIMEOUT,
     ):
         """Remove a dataset's catalogue entry; optionally delete the hosted data.
 
@@ -1402,61 +1549,131 @@ class Catalogue:
         deletes the remote cfdb via ebooklet, after verifying no OTHER entry
         references the same remote target (the shared-target guard); it needs
         the data owner's credentials injected.
+
+        The data is deleted under the dataset's own write lock, so a writer in
+        the middle of a session is never deleted under. That lock is taken
+        before the catalogue's, so other publishers are not held up while this
+        waits for it: up to ``lock_timeout`` seconds (a positive number), after
+        which nothing is deleted and the refusal names each ticket in the way,
+        its age, and the call that breaks a crashed writer's ticket.
+
+        **Stop the dataset's producers before a retraction** (scale its cron to
+        zero, say). The lock covers one write session, not a whole producer
+        run: an update that merges in one session and publishes in a second
+        lets a retraction in between, and its publish then recreates the
+        dataset from its working cache, which may hold only part of the data
+        (code review lock-fixes-code-1, finding 1).
         """
+        if delete_data and (
+            isinstance(lock_timeout, bool) or not isinstance(lock_timeout, (int, float)) or not lock_timeout > 0
+        ):
+            msg = f'lock_timeout must be a positive number of seconds, got {lock_timeout!r}.'
+            raise ValueError(msg)
         rcg_conn = _as_connection(rcg_remote_conn)
+        target_conn = None
         with ebooklet.open_rcg(rcg_conn, self._rcg_cache_path(rcg_conn), flag='w') as rcg:
-            _refuse_pending(rcg, self._rcg_cache_path(rcg_conn), own_keys=(dataset_version_id,))
+            pending = _refuse_pending(rcg, self._rcg_cache_path(rcg_conn), own_keys=(dataset_version_id,))
             if dataset_version_id in rcg.changes().pending_deletes:
                 ## A retry of a deregister whose catalogue push failed: the removal is still pending in the cache
                 ## (and the data, if delete_data was asked, already went), so finish it. A pending WRITE of this
                 ## key (a failed publish) is not a removal, and goes through the lookup below like any other.
                 ## (No refresh in here: it opens this same cache file, which the session still holds.)
                 _raise_on_push_failure(rcg.changes().push(), 'deregister: pushing the catalogue entry removal')
+            elif not delete_data:
+                self._entry_or_refuse(rcg, dataset_version_id)
+                del rcg[dataset_version_id]
+                _raise_on_push_failure(rcg.changes().push(), 'deregister: pushing the catalogue entry removal')
             else:
-                self._deregister_in(rcg, dataset_version_id, delete_data, access_key_id, access_key)
+                ## Checked now, so a refusal costs no wait; checked again below, under both locks.
+                target_conn = self._retraction_target(
+                    rcg, rcg_conn, dataset_version_id, access_key_id, access_key, pending
+                )
+        if target_conn is not None:
+            self._retract(rcg_conn, dataset_version_id, target_conn, access_key_id, access_key, lock_timeout)
         self.refresh()
 
-    def _deregister_in(self, rcg, dataset_version_id, delete_data, access_key_id, access_key):
-        """deregister's removal, inside its catalogue write session."""
+    @staticmethod
+    def _entry_or_refuse(rcg, dataset_version_id):
         entry = rcg.get(dataset_version_id)
         if entry is None:
             msg = f'no catalogue entry for dataset_version_id {dataset_version_id!r}.'
             raise ValidationError(msg)
-        if delete_data:
-            target_conn = entry.get('remote_conn') or {}
-            target = (target_conn.get('endpoint_url'), target_conn.get('bucket'), target_conn.get('db_key'))
-            # list() first: fetching entries while iterating keys() would
-            # deadlock on the underlying booklet thread lock.
-            for other_key in list(rcg.keys()):
-                if other_key == dataset_version_id or not _HEX24_RE.fullmatch(str(other_key)):
-                    continue
-                other = rcg.get(other_key) or {}
-                other_conn = other.get('remote_conn') or {}
-                if (other_conn.get('endpoint_url'), other_conn.get('bucket'), other_conn.get('db_key')) == target:
-                    msg = (
-                        f'refusing delete_data=True: entry {other_key!r} references the same remote '
-                        f'target ({target[2]!r} in bucket {target[1]!r}); deleting would destroy its data. '
-                        f'Deregister without delete_data, or resolve the shared target first.'
-                    )
-                    raise ValidationError(msg)
-            if access_key_id is None or access_key is None:
-                msg = 'delete_data=True needs the data owner credentials (access_key_id/access_key).'
+        return entry
+
+    def _retraction_target(self, rcg, rcg_conn, dataset_version_id, access_key_id, access_key, pending) -> dict:
+        """The entry's ``remote_conn``, once the shared-target guard and the credentials allow its deletion.
+
+        A key this cache holds as an unpushed write (``pending``) is targeted as the catalogue lists it, never as
+        that write says (code review lock-fixes-code-1, finding 2).
+        """
+        if dataset_version_id in pending:
+            entry = _remote_entry(rcg_conn, dataset_version_id)
+            if entry is None:
+                msg = f'no catalogue entry for dataset_version_id {dataset_version_id!r}.'
                 raise ValidationError(msg)
-            member_conn = ebooklet.S3Connection(
-                access_key_id=access_key_id,
-                access_key=access_key,
-                db_key=target_conn.get('db_key'),
-                bucket=target_conn.get('bucket'),
-                endpoint_url=target_conn.get('endpoint_url'),
-            )
-            with member_conn.open('w') as session:
-                session.delete_remote()
-        del rcg[dataset_version_id]
-        _raise_on_push_failure(rcg.changes().push(), 'deregister: pushing the catalogue entry removal')
+        else:
+            entry = self._entry_or_refuse(rcg, dataset_version_id)
+        target_conn = entry.get('remote_conn') or {}
+        target = _remote_identity(target_conn)
+        # list() first: fetching entries while iterating keys() would
+        # deadlock on the underlying booklet thread lock.
+        for other_key in list(rcg.keys()):
+            if other_key == dataset_version_id or not _HEX24_RE.fullmatch(str(other_key)):
+                continue
+            other = rcg.get(other_key) or {}
+            if target is not None and _remote_identity(other.get('remote_conn') or {}) == target:
+                msg = (
+                    f'refusing delete_data=True: entry {other_key!r} references the same remote '
+                    f'target ({target[2]!r} in bucket {target[1]!r}); deleting would destroy its data. '
+                    f'Deregister without delete_data, or resolve the shared target first.'
+                )
+                raise ValidationError(msg)
+        if access_key_id is None or access_key is None:
+            msg = 'delete_data=True needs the data owner credentials (access_key_id/access_key).'
+            raise ValidationError(msg)
+        return target_conn
+
+    def _retract(self, rcg_conn, dataset_version_id, target_conn, access_key_id, access_key, lock_timeout):
+        """Delete the data and the entry: the dataset's write lock first, then the catalogue's (never the reverse).
+
+        Nothing waits for a dataset lock while holding the catalogue lock (a publish closes its dataset session
+        before it writes the entry), so this order cannot deadlock, and the catalogue lock is held only for the
+        delete itself.
+        """
+        member_conn = ebooklet.S3Connection(
+            access_key_id=access_key_id,
+            access_key=access_key,
+            db_key=target_conn.get('db_key'),
+            bucket=target_conn.get('bucket'),
+            endpoint_url=target_conn.get('endpoint_url'),
+        )
+        with member_conn.open('w') as session:
+            lock = session.create_lock()
+            try:
+                if not lock.acquire(timeout=lock_timeout):
+                    raise ValidationError(_locked_out_message(target_conn, lock, lock_timeout))
+                with ebooklet.open_rcg(rcg_conn, self._rcg_cache_path(rcg_conn), flag='w') as rcg:
+                    pending = _refuse_pending(rcg, self._rcg_cache_path(rcg_conn), own_keys=(dataset_version_id,))
+                    again = self._retraction_target(
+                        rcg, rcg_conn, dataset_version_id, access_key_id, access_key, pending
+                    )
+                    if _remote_identity(again) != _remote_identity(target_conn):
+                        msg = (
+                            f'deregister: the entry {dataset_version_id} was re-pointed while this waited for the '
+                            'dataset lock; nothing was deleted.'
+                        )
+                        raise ValidationError(msg)
+                    session.delete_remote()
+                    del rcg[dataset_version_id]
+                    _raise_on_push_failure(rcg.changes().push(), 'deregister: pushing the catalogue entry removal')
+            finally:
+                lock.release()
 
     # -- entry construction ----------------------------------------------------
 
-    def _upsert_entry(self, rcg_remote_conn, member_conn: ebooklet.S3Connection, result: dict, *, created_at=None):
+    def _upsert_entry(
+        self, rcg_remote_conn, member_conn: ebooklet.S3Connection, result: dict, *, created_at=None, repoint=False
+    ):
         rcg_conn = _as_connection(rcg_remote_conn)
         dataset_version_id = result['dataset_version_id']
         with ebooklet.open_rcg(rcg_conn, self._rcg_cache_path(rcg_conn), flag='c') as rcg:
@@ -1481,6 +1698,13 @@ class Catalogue:
                     f'(method, product_code or version) so the two are distinct.'
                 )
                 raise ValidationError(msg)
+            ## The authoritative re-point check, under the write lock: the early one read without it. A key this
+            ## cache holds as an unpushed write (an earlier push failed) is compared with what the catalogue
+            ## lists, not with that write (code review lock-fixes-code-1, finding 2).
+            listed = _remote_entry(rcg_conn, dataset_version_id) if dataset_version_id in own_pending else existing
+            _check_repoint(
+                'publish/register', dataset_version_id, (listed or {}).get('remote_conn'), member_conn, repoint
+            )
 
             now = _utc_now_iso()
             user_meta = _build_user_meta(result, member_conn)

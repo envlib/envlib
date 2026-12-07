@@ -3,6 +3,30 @@
 Notable changes to envlib. The format loosely follows [Keep a Changelog](https://keepachangelog.com/);
 envlib does not promise SemVer before 1.0 — minor versions may change behavior.
 
+## 0.3.0 (2026-12-07)
+
+- **A re-pointed entry is refused.** `publish`, `register` and `register_from` refuse to move an existing entry to
+  another remote (another endpoint, bucket or `db_key`) unless the caller passes `repoint=True`: two producers
+  sharing one identity used to flip the entry between two datasets without a word. The check runs before
+  anything is written and again under the catalogue lock. The endpoint is compared without case, a default port
+  or a trailing slash, and a changed `db_url` alone is not a move. `repoint=True` moves the entry with a warning naming the old
+  remote, which is left in place. An entry stored without a `bucket` or `db_key` is not compared (a warning).
+  **Breaking** for a deliberate move, such as the 2026-07 bucket moves of the ECan and ESA-SST datasets: pass
+  `repoint=True`.
+- **Retraction runs under the dataset's write lock.** `deregister(delete_data=True)` used to delete the data
+  without a lock, so a producer in the middle of an update could be deleted under. It now takes the dataset's
+  lock first (new `lock_timeout`, a positive number, default 120 s; `DEREGISTER_LOCK_TIMEOUT`), then the
+  catalogue's, so other producers are not held up while it waits. On a timeout nothing is deleted, and the
+  refusal names each ticket in the way with its age, and the `break_other_locks(timestamp=...)` call for a
+  crashed writer's ticket. **Stop a dataset's producers before retracting it:** the lock covers one write session,
+  and an update that merges and publishes in two sessions can recreate the retracted dataset from a partial
+  working cache (code review `lock-fixes-code-1`, Sonnet 5.5; documented, not yet guarded).
+- A write whose catalogue push failed leaves its entry unpushed in this client's cache; a retry is now compared
+  with what the catalogue lists, not with that unpushed write, and a retraction from that cache targets the
+  catalogue's entry.
+- deregister's shared-target guard and the re-point check share one definition of "the same remote", so the
+  guard now also compares endpoints without case or a trailing slash.
+
 ## 0.2.0 (2026-11-30)
 
 - **Any licence validates.** The licence vocabulary is no longer open-only: each entry now records whether it is

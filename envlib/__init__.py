@@ -32,7 +32,7 @@ if TYPE_CHECKING:  # pragma: no cover - static analysis only
         compute_station_id,
     )
 
-__version__ = '0.2.0'
+__version__ = '0.3.0'
 
 _LAZY = {
     'QUERYABLE_FIELDS': 'envlib.catalogue',

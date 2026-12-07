@@ -187,7 +187,9 @@ def test_every_door_refuses_a_closed_licence(tmp_path, s3):
 
 def test_the_authoritative_check_under_the_lock_catches_what_the_session_check_did_not_see(tmp_path, s3, monkeypatch):
     rcg, trust = _commons(tmp_path, s3)
-    monkeypatch.setattr(Catalogue, '_read_policy', lambda _self, _conn: {'licenses': 'any'})  # the session check fooled
+    monkeypatch.setattr(  # the session check fooled
+        Catalogue, '_read_target', lambda _self, _conn, _dvid=None: ({'licenses': 'any'}, None)
+    )
     with pytest.raises(ValidationError, match=REFUSED):
         trust.publish(_grid(tmp_path, 'nc', license='CC-BY-NC-4.0'), s3.conn('m/nc'), rcg)
     assert len(_entries(rcg, tmp_path / 'read.rcg')) == 1
@@ -348,7 +350,9 @@ def test_a_closed_dataset_moves_into_the_open_catalogue_once_relicensed(tmp_path
     own = s3.conn('own/catalogue')
     owner = _cat(tmp_path, 'owner', own)
     member = s3.conn('m/closed')
-    path = _grid(tmp_path, 'closed', license=REF, license_url=REF_URL)
+    ## version='2': another dataset than the commons' open0, which _commons published under the default identity
+    ## (licence is not an identity field); the same id at m/closed would be a re-point, refused first.
+    path = _grid(tmp_path, 'closed', license=REF, license_url=REF_URL, version='2')
     dvid = owner.publish(path, member, own)['dataset_version_id']
     with pytest.raises(ValidationError, match=REFUSED):
         trust.register_from(own, dvid, rcg)
